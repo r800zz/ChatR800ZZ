@@ -1,0 +1,11 @@
+/build/
+/build-*/
+/installer/
+/llm/
+/backup/
+/.vs/
+*.user
+*.zip
+*.gguf
+*.swp
+*.bk1

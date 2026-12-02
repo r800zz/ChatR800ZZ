@@ -1,0 +1,3 @@
+#include "resource.h"
+
+IDI_CHATR800ZZ ICON "ChatR800ZZ.ico"

@@ -1,0 +1,18 @@
+--- a/ggml/src/ggml-openvino/CMakeLists.txt
++++ b/ggml/src/ggml-openvino/CMakeLists.txt
+@@ -12,6 +12,15 @@
+ )
+ 
+ target_link_libraries(ggml-openvino PRIVATE openvino::runtime openvino::threading OpenCL::OpenCL)
++
++if (CHATR800ZZ_OPENCL_HPP_DIR)
++    target_include_directories(ggml-openvino PRIVATE "${CHATR800ZZ_OPENCL_HPP_DIR}")
++endif()
++
++if (MSVC)
++    # Unwind OpenVINO exceptions so inference locks are released.
++    target_compile_options(ggml-openvino PRIVATE /EHsc)
++endif()
+ 
+ # the OpenVINO RTTI macros take one argument and leave __VA_ARGS__ empty, which -Wpedantic reports
+ if (CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
