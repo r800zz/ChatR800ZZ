@@ -7,6 +7,21 @@ ChatR800ZZ is a Windows x64 app for chatting with local language models. It star
 - Enable **API Server** to use the loaded model from OpenAI-compatible clients on the same PC or a private LAN. The default local API URL is `http://127.0.0.1:8080/v1`. [API setup](API_README.txt)
 - Enable **WebXR Server** to serve a chosen folder over HTTPS. The default WebXR port is `8443`. [WebXR setup and certificates](API_README.txt)
 
+## Download
+[https://github.com/r800zz/ChatR800ZZ/releases/latest](https://github.com/r800zz/ChatR800ZZ/releases/latest)
+
+## Avatar Chat Website.
+[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/)
+You can connect this avatar chat app to ChatR800ZZ and use it as a local AI server.
+
+## Integration with Web Apps and VR Headsets
+
+ChatR800ZZ includes a built-in WebXR server that hosts local web apps over HTTPS. You can use it to host web-based chat apps, browser games, and WebXR games on your PC.
+
+Common VR headset browsers, including PICO Browser, Meta Quest Browser, and Wolvic, can block requests from HTTPS pages to HTTP API servers on your local network. This can make it difficult for web apps to connect to ChatR800ZZ.
+
+I also developed a browser for VR headsets. With [R800ZZbrowser for PICO and Meta Quest](https://vr180g.com/browser/browser.php?l=en), you can connect a web app to ChatR800ZZ by turning on **Allow HTTP API** in the browser menu.
+
 ## Build on Windows
 
 Clone the repository into a short path with its pinned dependencies.
