@@ -17,7 +17,7 @@ ChatR800ZZ is a Windows x64 app for chatting with local language models. It star
 You can chat directly in ChatR800ZZ. You can also start the **API Server** to use ChatR800ZZ as a local AI backend for other chat apps.
 
 ## Avatar Chat Website.
-[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/)
+[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/l=en)
 You can connect this avatar chat app to ChatR800ZZ and use it as a local AI server.
 
 ## Integration with Web Apps and VR Headsets
