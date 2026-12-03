@@ -1,4 +1,4 @@
-# ChatR800ZZ
+# ChatR800ZZ for Windows
 
 ChatR800ZZ is a Windows x64 app for chatting with local language models. It started as a way to try the Intel NPU in a PC and now also runs on CPUs and GPUs.
 
