@@ -1,5 +1,7 @@
 # ChatR800ZZ for Windows
 
+[English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [ภาษาไทย](README_th.md) | [中文](README_zh.md) | [한국어](README_ko.md) | [日本語](README_ja.md)
+
 ChatR800ZZ is a Windows x64 app for chatting with local language models. It started as a way to try the Intel NPU in a PC and now also runs on CPUs and GPUs.
 
 - Load GGUF models or OpenVINO IR language models. The app also offers a list of GGUF models to download.
