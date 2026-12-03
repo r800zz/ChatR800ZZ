@@ -1,0 +1,56 @@
+# ChatR800ZZ for Windows
+
+[English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [ภาษาไทย](README_th.md) | [中文](README_zh.md) | [한국어](README_ko.md) | [日本語](README_ja.md)
+
+ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模型聊天。它最初是为了试用电脑里的 Intel NPU 而开发的，现在也能在 CPU 和 GPU 上运行。
+
+- 支持加载 GGUF 模型和 OpenVINO IR 格式的语言模型。应用内也提供了可下载的 GGUF 模型列表。
+- 可通过 OpenVINO 使用 CPU、受支持的 Intel GPU 或 Intel NPU。GGUF 模型还可以通过 NVIDIA CUDA 或 Vulkan 后端运行。模型和设备的兼容性取决于可用的后端和驱动程序。
+- 开启 **API Server** 后，同一台电脑或私有局域网中的 OpenAI 兼容客户端就能使用已加载的模型。默认本地 API 地址为 `http://127.0.0.1:8080/v1`。[API 设置](API_README.txt)
+- 开启 **WebXR Server** 后，可以通过 HTTPS 提供指定文件夹中的内容。WebXR 默认端口为 `8443`。[WebXR 设置和证书](API_README.txt)
+
+## 下载
+
+[https://github.com/r800zz/ChatR800ZZ/releases/latest](https://github.com/r800zz/ChatR800ZZ/releases/latest)
+
+## 独立聊天和 AI 服务器
+
+可以直接在 ChatR800ZZ 中与模型聊天，也可以启动 **API Server**，让 ChatR800ZZ 为其他聊天应用提供本地 AI 服务。
+
+## 虚拟角色聊天网站
+
+[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=cn)
+
+可以将这个虚拟角色聊天应用连接到 ChatR800ZZ，并使用 ChatR800ZZ 作为本地 AI 服务器。
+
+## 与网页应用和 VR 头显配合使用
+
+ChatR800ZZ 内置 WebXR 服务器，可以在自己的电脑上托管网页应用，并通过 HTTPS 访问。网页聊天应用、浏览器游戏和 WebXR 游戏都可以用它来托管。
+
+PICO Browser、Meta Quest Browser 和 Wolvic 等常见的 VR 头显浏览器可能会阻止 HTTPS 页面向局域网中的 HTTP API 服务器发送请求，导致网页应用难以连接到 ChatR800ZZ。
+
+我也开发了一款 VR 头显浏览器。在 [适用于 PICO 和 Meta Quest 的 R800ZZbrowser](https://vr180g.com/browser/browser.php?l=cn) 菜单中开启 **Allow HTTP API**，即可让网页应用连接到 ChatR800ZZ。
+
+## 在 Windows 上构建
+
+将仓库及其锁定版本的依赖克隆到路径较短的目录中。
+
+```bat
+git -c core.longpaths=true clone --recurse-submodules https://github.com/r800zz/ChatR800ZZ.git
+cd ChatR800ZZ
+```
+
+需要 Visual Studio 2022（安装「使用 C++ 的桌面开发」工作负载）、CMake、Git 和适用于 Windows x64 的 OpenVINO GenAI SDK。脚本默认在 `C:\OpenVINO_SDK\openvino_genai_windows_2026.4.1.0_x86_64` 查找 SDK。如需使用其他位置，请设置 `CHATR800ZZ_OPENVINO_SDK`。可通过 CUDA Toolkit 安装 OpenCL 头文件和导入库，也可以用 vcpkg 安装 `opencl:x64-windows` 并设置 `VCPKG_ROOT`。
+
+```bat
+build.bat
+run.bat
+```
+
+构建脚本通过 `CUDA_PATH` 和 `VULKAN_SDK` 查找可选的 CUDA 和 Vulkan 工具链。首次构建会将随仓库提供的 Windows 补丁应用到指定版本的 llama.cpp。完整构建后，可运行 `build_app.bat`，利用已有的 llama.cpp 二进制文件重新构建应用。安装 Inno Setup 后，可以运行 `build_installer.bat` 生成 `installer\ChatR800ZZ_Setup.exe`。
+
+源代码仓库和安装程序不包含模型权重。启动应用后请选择模型。[模型和设置说明](README.txt)
+
+## 许可证
+
+ChatR800ZZ 自身的源代码采用 [MIT 许可证](LICENSE)。依赖库和可再分发的运行时组件各自适用其许可证。构建时会将许可证文件复制到 `build\Release\licenses`，安装程序也会包含这个目录。
