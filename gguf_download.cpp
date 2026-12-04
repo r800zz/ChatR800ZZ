@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "gguf_download.hpp"
+#include "gguf_catalog.hpp"
 
 #include <bcrypt.h>
 #include <commctrl.h>
@@ -25,6 +26,9 @@ namespace fs = std::filesystem;
 
 struct Model {
     const wchar_t* title;
+    const wchar_t* publisher;
+    const wchar_t* parameters;
+    const wchar_t* purpose;
     const wchar_t* filename;
     const wchar_t* downloadPath;
     std::uint64_t bytes;
@@ -32,25 +36,36 @@ struct Model {
 };
 
 constexpr Model models[] = {
-    {L"Qwen2.5 1.5B Instruct - Q4_K_M", L"qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    {L"Qwen2.5 1.5B Instruct - Q4_K_M", L"Qwen", L"1.54B", L"General chat",
+     L"qwen2.5-1.5b-instruct-q4_k_m.gguf",
      L"/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
      1117320736ULL, "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"},
-    {L"Qwen2.5 7B Instruct - Q4_K_M", L"Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+    {L"Qwen3 4B Instruct 2507 - Q4_K_M", L"unsloth", L"4.0B", L"General chat, non-thinking",
+     L"Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     L"/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     2497281120ULL, "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"},
+    {L"Qwen2.5 7B Instruct - Q4_K_M", L"bartowski", L"7.61B", L"General chat",
+     L"Qwen2.5-7B-Instruct-Q4_K_M.gguf",
      L"/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf",
      4683074240ULL, "65b8fcd92af6b4fefa935c625d1ac27ea29dcb6ee14589c55a8f115ceaaa1423"},
-    {L"Qwen2.5 Coder 7B Instruct - Q4_K_M", L"Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+    {L"Qwen2.5 Coder 7B Instruct - Q4_K_M", L"bartowski", L"7.61B", L"Coding",
+     L"Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
      L"/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
      4683074336ULL, "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6"},
-    {L"Qwen3 8B Instruct - Q4_K_M", L"Qwen3-8B-Q4_K_M.gguf",
+    {L"Qwen3 8B - Q4_K_M", L"lm-kit", L"8.2B", L"General chat and thinking",
+     L"Qwen3-8B-Q4_K_M.gguf",
      L"/lm-kit/qwen-3-8b-instruct-gguf/resolve/main/Qwen3-8B-Q4_K_M.gguf",
      5027783968ULL, "b9059e3978453f50a8e9e45a825243abdb8739b2f4623e541fd5a392d9672c0f"},
-    {L"Qwen3 14B - Q4_K_M", L"Qwen3-14B-Q4_K_M.gguf",
+    {L"Qwen3 14B - Q4_K_M", L"Qwen", L"14.8B", L"General chat and thinking",
+     L"Qwen3-14B-Q4_K_M.gguf",
      L"/Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q4_K_M.gguf",
      9001752960ULL, "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0"},
-    {L"Qwen3 14B - Q5_K_M", L"Qwen3-14B-Q5_K_M.gguf",
+    {L"Qwen3 14B - Q5_K_M", L"Qwen", L"14.8B", L"General chat and thinking",
+     L"Qwen3-14B-Q5_K_M.gguf",
      L"/Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q5_K_M.gguf",
      10514569568ULL, "e7c9aba1129ca2936be9eca01419d9f86af40e08caa01230d5574b34d08e3e31"},
-    {L"Qwen3 14B - Q6_K", L"Qwen3-14B-Q6_K.gguf",
+    {L"Qwen3 14B - Q6_K", L"Qwen", L"14.8B", L"General chat and thinking",
+     L"Qwen3-14B-Q6_K.gguf",
      L"/Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q6_K.gguf",
      12121937248ULL, "ec1f1d1421d7636a23e17645cac6fda39ee4b5f1f11e42eb09238089705ef699"},
 };
@@ -158,7 +173,7 @@ void download(Transfer& transfer) {
     HttpHandle connection{WinHttpConnect(session.value, L"huggingface.co", INTERNET_DEFAULT_HTTPS_PORT, 0)};
     if (!connection.value) throw winError("Cannot connect to Hugging Face");
     HttpHandle request{WinHttpOpenRequest(connection.value, L"GET", transfer.model.downloadPath, nullptr,
-                                          WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
+                                          WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE)};
     if (!request.value) throw winError("Cannot open GGUF download request");
     DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     if (!WinHttpSetOption(request.value, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects)) ||
@@ -290,17 +305,21 @@ std::optional<fs::path> chooseFolder(HWND owner, const fs::path& folder) {
 std::optional<std::filesystem::path> selectGgufDownload(HWND owner, std::filesystem::path folder) {
     constexpr int firstModel = 100;
     constexpr int folderButton = 200;
+    constexpr int catalogButton = 201;
     for (;;) {
         std::array<std::wstring, std::size(models)> labels;
-        std::array<TASKDIALOG_BUTTON, std::size(models) + 1> buttons{};
+        std::array<TASKDIALOG_BUTTON, std::size(models) + 2> buttons{};
+        buttons.front() = {catalogButton, L"Search Hugging Face...\nFind public GGUF models by keyword or repository"};
         for (size_t index = 0; index < std::size(models); ++index) {
             const auto& model = models[index];
             std::wostringstream label;
             label << model.title << L" (" << std::fixed << std::setprecision(2)
                   << static_cast<double>(model.bytes) / 1000000000.0 << L" GB)";
             if (fs::exists(folder / model.filename)) label << L" - Verify and use";
+            label << L'\n' << L"Publisher: " << model.publisher << L" | "
+                  << model.parameters << L" parameters | " << model.purpose;
             labels[index] = label.str();
-            buttons[index] = {firstModel + static_cast<int>(index), labels[index].c_str()};
+            buttons[index + 1] = {firstModel + static_cast<int>(index), labels[index].c_str()};
         }
         buttons.back() = {folderButton, L"Choose folder..."};
         const auto destination = L"Save to: " + folder.wstring();
@@ -308,7 +327,7 @@ std::optional<std::filesystem::path> selectGgufDownload(HWND owner, std::filesys
         config.cbSize = sizeof(config);
         config.hwndParent = owner;
         config.pszWindowTitle = L"Download GGUF";
-        config.pszMainInstruction = L"Choose a GGUF model";
+        config.pszMainInstruction = L"Choose a recommended GGUF model or search";
         config.pszContent = destination.c_str();
         config.dwFlags = TDF_USE_COMMAND_LINKS | TDF_POSITION_RELATIVE_TO_WINDOW;
         config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
@@ -318,7 +337,14 @@ std::optional<std::filesystem::path> selectGgufDownload(HWND owner, std::filesys
         int selected = IDCANCEL;
         if (FAILED(TaskDialogIndirect(&config, &selected, nullptr, nullptr)))
             throw std::runtime_error("Cannot open the GGUF download list");
-        if (selected == folderButton) {
+        if (selected == catalogButton) {
+            if (auto file = chooseHubGguf(owner,folder)) {
+                const Model model{file->filename.c_str(), L"", L"", L"", file->filename.c_str(),
+                                  file->downloadPath.c_str(), file->bytes, file->sha256.c_str()};
+                Transfer transfer{model,folder / model.filename};
+                if (showTransfer(owner,transfer)) return transfer.destination;
+            }
+        } else if (selected == folderButton) {
             if (auto chosen = chooseFolder(owner, folder)) folder = std::move(*chosen);
         } else if (selected >= firstModel && selected < firstModel + static_cast<int>(std::size(models))) {
             const auto& model = models[selected - firstModel];

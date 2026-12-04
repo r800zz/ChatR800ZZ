@@ -38,6 +38,7 @@
 #include <chrono>
 #include <algorithm>
 namespace fs=std::filesystem;
+static constexpr wchar_t version[] = L"0.2";
 using namespace std::chrono;
 using ov::genai::LLMPipeline;
 using ov::genai::ChatHistory;
@@ -494,17 +495,33 @@ static void pollServer(ovapi::Server& server,HWND box,bool& stopping,bool webXr)
 
 static void refresh(){for(HWND h:{pathBox,deviceBox,contextBox,reserveBox,systemBox,browseBtn,ggufDownloadBtn,loadBtn,saveBtn,clearBtn,tokensBox,resetBtn,singleBox,thinkingBox})EnableWindow(h,!busy&&!closing); EnableWindow(loadBtn,!busy&&!closing&&!devices.empty()); EnableWindow(sendBtn,!busy&&loaded&&!closing);EnableWindow(stopBtn,busy&&generating&&!closing); refreshApi(); }
 static void submit(Job j){stopRequested=false;activeJob=j.kind;busy=true;generating=j.kind==Job::Ask;{std::lock_guard<std::mutex> lock(mx);pending=std::move(j);queued=true;updates={};}cv.notify_one();refresh();}
-static void browse(){std::vector<wchar_t> buf(32768); auto old=text(pathBox);if(old.size()<buf.size())std::copy(old.begin(),old.end(),buf.begin());OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;o.lpstrFile=buf.data();o.nMaxFile=(DWORD)buf.size();o.lpstrFilter=L"LLM models (OpenVINO IR or GGUF)\0openvino_model.xml;*.gguf\0OpenVINO LLM (openvino_model.xml)\0openvino_model.xml\0GGUF models (*.gguf)\0*.gguf\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER; if(GetOpenFileNameW(&o))put(pathBox,buf.data());else if(auto e=CommDlgExtendedError())throw std::runtime_error("File dialog error: "+std::to_string(e));}
+static void loadSelectedModel(){
+    if(busy||closing)return;
+    auto settings=readUI();
+    save(settings);
+    active=settings;
+    loaded=false;
+    updateMaxPrompt();
+    append(L"\n[Loading "+settings.path+L" on "+settings.device+L"]\n");
+    put(statusBox,L"Loading model...");
+    submit({Job::Load,settings,{}});
+}
+static void selectModelFile(const fs::path& model){
+    put(pathBox,model.wstring());
+    if(selectedDevice().empty()){
+        put(statusBox,L"Select a compatible device and click Load");
+        return;
+    }
+    loadSelectedModel();
+}
+static void browse(){std::vector<wchar_t> buf(32768); auto old=text(pathBox);if(old.size()<buf.size())std::copy(old.begin(),old.end(),buf.begin());OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;o.lpstrFile=buf.data();o.nMaxFile=(DWORD)buf.size();o.lpstrFilter=L"LLM models (OpenVINO IR or GGUF)\0openvino_model.xml;*.gguf\0OpenVINO LLM (openvino_model.xml)\0openvino_model.xml\0GGUF models (*.gguf)\0*.gguf\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER; if(GetOpenFileNameW(&o))selectModelFile(buf.data());else if(auto e=CommDlgExtendedError())throw std::runtime_error("File dialog error: "+std::to_string(e));}
 static void downloadGguf(){
     const fs::path current(text(pathBox));
     fs::path folder;
     if(current.is_absolute()&&fs::is_directory(current.parent_path())) folder=current.parent_path();
     else if(!ini.empty()) folder=ini.parent_path()/L"llm";
     else throw std::runtime_error("Cannot locate the default GGUF folder");
-    if(auto model=selectGgufDownload(wnd,std::move(folder))){
-        put(pathBox,model->wstring());
-        put(statusBox,L"GGUF ready - select a device and click Load");
-    }
+    if(auto model=selectGgufDownload(wnd,std::move(folder)))selectModelFile(*model);
 }
 static HWND control(const wchar_t* cls,const wchar_t* title,DWORD style,int id=0,DWORD ex=0){auto h=CreateWindowExW(ex,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,0,0,wnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);if(!h)throw std::runtime_error("Cannot create UI control");SendMessageW(h,WM_SETFONT,(WPARAM)font,TRUE);return h;}
 // 20261129 - Collapse model settings without changing their values or the loaded model.
@@ -613,7 +630,7 @@ static void createUI(){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);maxPromptHin
     webXrFolderBox=control(L"EDIT",L"",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);
     webXrChooseButton=control(L"BUTTON",L"Choose...",WS_TABSTOP,121);
     webXrOpenButton=control(L"BUTTON",L"Open folder",WS_TABSTOP,122);
-    lPath=control(L"STATIC",L"Model file",0);pathBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);browseBtn=control(L"BUTTON",L"Browse...",WS_TABSTOP,101);ggufDownloadBtn=control(L"BUTTON",L"Download GGUF...",WS_TABSTOP,116);loadBtn=control(L"BUTTON",L"Load",WS_TABSTOP,102);lDevice=control(L"STATIC",L"Device",0);deviceBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);lContext=control(L"STATIC",L"Max prompt",0);contextBox=control(L"EDIT",L"1024",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lReserve=control(L"STATIC",L"Min response",0);reserveBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lTokens=control(L"STATIC",L"Max output",0);tokensBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);saveBtn=control(L"BUTTON",L"Save",WS_TABSTOP,103);lSystem=control(L"STATIC",L"System prompt",0);systemBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE); outputBox=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);inputBox=control(L"EDIT",L"",ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(outputBox,EM_SETLIMITTEXT,0x7ffffffe,0);SendMessageW(inputBox,EM_SETLIMITTEXT,1000000,0);sendBtn=control(L"BUTTON",L"Send",WS_TABSTOP,104);stopBtn=control(L"BUTTON",L"Stop",WS_TABSTOP,105);clearBtn=control(L"BUTTON",L"New chat",WS_TABSTOP,106);resetBtn=control(L"BUTTON",L"Reset settings",WS_TABSTOP,107);singleBox=control(L"BUTTON",L"Single line",BS_AUTOCHECKBOX|WS_TABSTOP,108);statusBox=control(L"STATIC",L"Select a model file and click Load",SS_LEFT);fontLabel=control(L"STATIC",L"Font size: 16 pt",SS_LEFT);fontSlider=control(TRACKBAR_CLASSW,L"",TBS_AUTOTICKS|WS_TABSTOP,109);SendMessageW(fontSlider,TBM_SETRANGE,TRUE,MAKELPARAM(10,36));SendMessageW(fontSlider,TBM_SETTICFREQ,2,0);try{PWSTR p=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&p)))throw std::runtime_error("Cannot locate LocalAppData");fs::path d(p);CoTaskMemFree(p);auto legacy=d/L"OVChat"/L"settings.ini";d/=L"ChatR800ZZ";fs::create_directories(d);ini=d/L"settings.ini";if(!fs::exists(ini)&&fs::is_regular_file(legacy))fs::copy_file(legacy,ini);}catch(const std::exception& e){report(wide(e.what()));} enumerateDevices(); if(!ini.empty())restore();else {put(pathBox,defaultModel());applyChatFont(16);SendMessageW(deviceBox,CB_SETCURSEL,0,0);}restoreApiSettings();worker=std::thread(runWorker);
+    lPath=control(L"STATIC",L"Model file",0);pathBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);browseBtn=control(L"BUTTON",L"Browse...",WS_TABSTOP,101);ggufDownloadBtn=control(L"BUTTON",L"Download GGUF...",WS_TABSTOP,116);loadBtn=control(L"BUTTON",L"Load",WS_TABSTOP,102);lDevice=control(L"STATIC",L"Device",0);deviceBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);lContext=control(L"STATIC",L"Max prompt",0);contextBox=control(L"EDIT",L"1024",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lReserve=control(L"STATIC",L"Min response",0);reserveBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lTokens=control(L"STATIC",L"Max output",0);tokensBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);saveBtn=control(L"BUTTON",L"Save",WS_TABSTOP,103);lSystem=control(L"STATIC",L"System prompt",0);systemBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE); outputBox=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);inputBox=control(L"EDIT",L"",ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(outputBox,EM_SETLIMITTEXT,0x7ffffffe,0);SendMessageW(inputBox,EM_SETLIMITTEXT,1000000,0);sendBtn=control(L"BUTTON",L"Send",WS_TABSTOP,104);stopBtn=control(L"BUTTON",L"Stop",WS_TABSTOP,105);clearBtn=control(L"BUTTON",L"New chat",WS_TABSTOP,106);resetBtn=control(L"BUTTON",L"Reset settings",WS_TABSTOP,107);singleBox=control(L"BUTTON",L"Single line",BS_AUTOCHECKBOX|WS_TABSTOP,108);statusBox=control(L"STATIC",L"Select a model file to load",SS_LEFT);fontLabel=control(L"STATIC",L"Font size: 16 pt",SS_LEFT);fontSlider=control(TRACKBAR_CLASSW,L"",TBS_AUTOTICKS|WS_TABSTOP,109);SendMessageW(fontSlider,TBM_SETRANGE,TRUE,MAKELPARAM(10,36));SendMessageW(fontSlider,TBM_SETTICFREQ,2,0);try{PWSTR p=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&p)))throw std::runtime_error("Cannot locate LocalAppData");fs::path d(p);CoTaskMemFree(p);auto legacy=d/L"OVChat"/L"settings.ini";d/=L"ChatR800ZZ";fs::create_directories(d);ini=d/L"settings.ini";if(!fs::exists(ini)&&fs::is_regular_file(legacy))fs::copy_file(legacy,ini);}catch(const std::exception& e){report(wide(e.what()));} enumerateDevices(); if(!ini.empty())restore();else {put(pathBox,defaultModel());applyChatFont(16);SendMessageW(deviceBox,CB_SETCURSEL,0,0);}restoreApiSettings();worker=std::thread(runWorker);
     SetTimer(wnd,1,50,nullptr);refresh();}
 static void closeWindow(){if(!closing){try{save(readUI());saveApiSettings();saveWebXrSettings();}catch(const std::exception& e){report(wide(e.what()));}closing=true;stopRequested=true;stopServers();refresh();}if(busy||anyServerRunning()){put(statusBox,L"Waiting for current inference operation to finish...");return;} {std::lock_guard<std::mutex> lock(mx);pending.kind=Job::Quit;queued=true;}cv.notify_one();if(worker.joinable())worker.join();DestroyWindow(wnd);}
 static LRESULT drawLoadButton(const NMCUSTOMDRAW& draw) {
@@ -663,7 +680,7 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{switch(msg
         return drawLoadButton(*reinterpret_cast<const NMCUSTOMDRAW*>(lp));
     if(n&&(n->code==NM_CLICK||n->code==NM_RETURN)){if(n->hwndFrom==websiteLink){openLink(L"https://vr180g.com");return 0;}if(n->hwndFrom==channelLink){openLink(L"https://www.youtube.com/@R800ZZ");return 0;}
         if(n->hwndFrom==chatVrmLink){openLink(chatVrmUrl(GetUserDefaultUILanguage()).c_str());return 0;}
-    }break;}case WM_COMMAND:if(contextBox&&(HWND)lp==contextBox&&(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==EN_KILLFOCUS)){updateMaxPrompt(HIWORD(wp)==EN_KILLFOCUS);return 0;}if(HIWORD(wp)==EN_CHANGE&&pathBox&&(HWND)lp==pathBox&&deviceBox){auto previous=selectedDevice();populateDevices(previous);return 0;}if(webXrUrlBox&&((HIWORD(wp)==EN_CHANGE&&((HWND)lp==apiPortBox||(HWND)lp==webXrPortBox))||(HIWORD(wp)==CBN_SELCHANGE&&(HWND)lp==webXrIpBox))){updateServerUrls();return 0;}if(HIWORD(wp)!=BN_CLICKED)break;switch(LOWORD(wp)){case 101:if(!busy)browse();break;case 116:if(!busy)downloadGguf();break;case 102:if(!busy){auto s=readUI();save(s);active=s;loaded=false;updateMaxPrompt();append(L"\n[Loading "+s.path+L" on "+s.device+L"]\n");put(statusBox,L"Loading model...");submit({Job::Load,s,{}});}break;case 103:if(!busy){save(readUI());saveApiSettings();saveWebXrSettings();put(statusBox,L"Settings saved");}break;case 104:if(!busy&&loaded){auto s=readUI();if(s.path!=active.path||s.device!=active.device||s.reserve!=active.reserve||s.system!=active.system)throw std::runtime_error("Settings changed: click Load to apply them");auto q=text(inputBox);if(q.find_first_not_of(L" \t\r\n")==std::wstring::npos)break;auto prompt=utf8(q);save(s);s.context=effectiveMaxPrompt.load();append(L"\nYou: "+q+L"\nAI: ");put(inputBox,L"");put(statusBox,L"Generating...");submit({Job::Ask,s,prompt});}break;case 105:if(busy){stopRequested=true;put(statusBox,L"Stop requested (generation only)");}break;case 106:if(!busy){put(outputBox,L"");submit({Job::Clear,{},{}});}break;
+    }break;}case WM_COMMAND:if(contextBox&&(HWND)lp==contextBox&&(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==EN_KILLFOCUS)){updateMaxPrompt(HIWORD(wp)==EN_KILLFOCUS);return 0;}if(HIWORD(wp)==EN_CHANGE&&pathBox&&(HWND)lp==pathBox&&deviceBox){auto previous=selectedDevice();populateDevices(previous);return 0;}if(webXrUrlBox&&((HIWORD(wp)==EN_CHANGE&&((HWND)lp==apiPortBox||(HWND)lp==webXrPortBox))||(HIWORD(wp)==CBN_SELCHANGE&&(HWND)lp==webXrIpBox))){updateServerUrls();return 0;}if(HIWORD(wp)!=BN_CLICKED)break;switch(LOWORD(wp)){case 101:if(!busy)browse();break;case 116:if(!busy)downloadGguf();break;case 102:loadSelectedModel();break;case 103:if(!busy){save(readUI());saveApiSettings();saveWebXrSettings();put(statusBox,L"Settings saved");}break;case 104:if(!busy&&loaded){auto s=readUI();if(s.path!=active.path||s.device!=active.device||s.reserve!=active.reserve||s.system!=active.system)throw std::runtime_error("Settings changed: click Load to apply them");auto q=text(inputBox);if(q.find_first_not_of(L" \t\r\n")==std::wstring::npos)break;auto prompt=utf8(q);save(s);s.context=effectiveMaxPrompt.load();append(L"\nYou: "+q+L"\nAI: ");put(inputBox,L"");put(statusBox,L"Generating...");submit({Job::Ask,s,prompt});}break;case 105:if(busy){stopRequested=true;put(statusBox,L"Stop requested (generation only)");}break;case 106:if(!busy){put(outputBox,L"");submit({Job::Clear,{},{}});}break;
 // 20261128 - Reset persisted settings; require explicit Load before further generation.
 case 107:if(!busy){Settings defaults;defaults.path=defaultModel();auto i=findDevice(L"NPU");if(i==CB_ERR)i=devices.empty()?CB_ERR:0;SendMessageW(deviceBox,CB_SETCURSEL,i,0);defaults.device=selectedDevice();save(defaults);put(pathBox,defaults.path);applyChatFont(defaults.fontPoints);put(contextBox,L"1024");put(reserveBox,L"128");put(tokensBox,L"128");put(systemBox,L"");SendMessageW(singleBox,BM_SETCHECK,BST_UNCHECKED,0);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);apiThinking=false;apiMaxOutput=defaults.tokens;stopServers();put(apiPortBox,L"8080");put(webXrPortBox,L"8443");selectWebXrIp(L"");put(webXrFolderBox,defaultWebXrFolder().c_str());put(apiKeyBox,newApiKey());SendMessageW(skipApiChecksBox,BM_SETCHECK,BST_UNCHECKED,0);updateServerUrls();saveApiSettings();saveWebXrSettings();loaded=false;put(statusBox,L"Resetting settings...");submit({Job::Reset,{},{}});}break;
 case 114:toggleServer(false);break;case 115:refreshApi();break;
@@ -689,7 +706,8 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
     c.lpszClassName=L"ChatR800ZZWindow";
     if(!RegisterClassExW(&c))return 1;
 
-    auto h=CreateWindowW(c.lpszClassName,L"ChatR800ZZ",WS_OVERLAPPEDWINDOW,
+    const std::wstring title=std::wstring(L"ChatR800ZZ v")+version;
+    auto h=CreateWindowW(c.lpszClassName,title.c_str(),WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,CW_USEDEFAULT,1000,824,nullptr,nullptr,inst,nullptr);
     if(!h)return 2;
     ShowWindow(h,show);

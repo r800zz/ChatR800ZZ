@@ -27,7 +27,11 @@ for %%F in (ChatR800ZZ.exe openvino.dll openvino_genai.dll openvino_intel_npu_pl
 )
 "%ISCC%" "/DVCRuntimeDir=%VC_RUNTIME_DIR%" "%~dp0ChatR800ZZ.iss"
 if errorlevel 1 exit /b 5
-for %%F in ("installer\ChatR800ZZ_Setup.exe") do echo Installer bytes: %%~zF
+for /f "usebackq tokens=1-3" %%A in ("%~dp0ChatR800ZZ.iss") do (
+  if "%%A %%B"=="#define AppVersion" (
+    for %%F in ("installer\ChatR800ZZ_Setup_%%~C.exe") do echo Installer bytes: %%~zF
+  )
+)
  echo GitHub Releases requires each asset to be smaller than 2147483648 bytes.
 exit /b 0
 

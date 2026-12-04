@@ -1,15 +1,17 @@
 ; 20261130 - Per-user installer with runtime only; models are not bundled.
+#define AppVersion "0.2"
+
 [Setup]
 AppId=ChatR800ZZ
 AppName=ChatR800ZZ
-AppVersion=1.0
+AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\ChatR800ZZ
 DefaultGroupName=ChatR800ZZ
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=installer
-OutputBaseFilename=ChatR800ZZ_Setup
+OutputBaseFilename=ChatR800ZZ_Setup_{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

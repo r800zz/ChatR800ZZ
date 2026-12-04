@@ -9,7 +9,7 @@ set(ENABLE_TESTING OFF CACHE BOOL "Build Mbed TLS tests" FORCE)
 add_subdirectory(third_party/mbedtls-3.6.8 EXCLUDE_FROM_ALL)
 # 20261129 - Local llama-server transport; keep OpenVINO GenAI linked as before.
 # 20261129 - Local/LAN HTTP server shares the resident model worker.
-add_executable(ChatR800ZZ WIN32 main.cpp llama_backend.cpp api_server.cpp api_tls.cpp webxr_files.cpp gguf_download.cpp ChatR800ZZ.rc)
+add_executable(ChatR800ZZ WIN32 main.cpp llama_backend.cpp api_server.cpp api_tls.cpp webxr_files.cpp gguf_download.cpp gguf_catalog.cpp ChatR800ZZ.rc)
 target_include_directories(ChatR800ZZ PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llama.cpp/vendor")
 target_compile_features(ChatR800ZZ PRIVATE cxx_std_17)
 target_compile_definitions(ChatR800ZZ PRIVATE UNICODE _UNICODE)
