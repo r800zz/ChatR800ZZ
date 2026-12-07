@@ -6,6 +6,7 @@
 #include <ws2tcpip.h>
 #include "api_server.hpp"
 #include "api_tls.hpp"
+#include "browser_preview.hpp"
 #include "api_prompt.hpp"
 #include "resource.h"
 #include <future>
@@ -38,7 +39,8 @@
 #include <chrono>
 #include <algorithm>
 namespace fs=std::filesystem;
-static constexpr wchar_t version[] = L"0.2";
+static constexpr wchar_t version[] = L"0.3";
+static constexpr wchar_t webXrServerLabel[] = L"WebXR Server/PC Server";
 using namespace std::chrono;
 using ov::genai::LLMPipeline;
 using ov::genai::ChatHistory;
@@ -73,7 +75,7 @@ static std::atomic<int> effectiveMaxPrompt{1024};
 static bool apiStopping=false, webXrStopping=false;
 static HWND apiBox,apiPortBox,apiKeyBox,skipApiChecksBox,apiUrlBox,lApiPort,lApiKey,lApiLocal,lApiLan,lApiName,apiLanBox,apiNameBox;
 static HWND webXrBox,webXrPortBox,webXrIpBox,webXrUrlBox,lWebXrPort,lWebXrIp,lWebXrUrl,webXrCertificateButton;
-static HWND lWebXrFolder,webXrFolderBox,webXrChooseButton,webXrOpenButton;
+static HWND lWebXrFolder,webXrFolderBox,webXrChooseButton,webXrOpenButton,webXrBrowserButton,webXrAppWindowButton;
 
 static std::wstring newApiKey(){
     GUID g{};if(FAILED(CoCreateGuid(&g)))throw std::runtime_error("Cannot create local API key");
@@ -104,7 +106,12 @@ static std::wstring wide(const std::string& s) { if(s.empty()) return {}; int n=
 static std::wstring text(HWND h) { int n=GetWindowTextLengthW(h); std::wstring s(n+1,L'\0'); int k=GetWindowTextW(h,s.data(),n+1); s.resize(k); return s; }
 static void put(HWND h,const std::wstring& s){ SetWindowTextW(h,s.c_str()); }
 static void append(std::wstring s){ std::wstring t; for(size_t i=0;i<s.size();++i){if(s[i]==L'\n' && (i==0||s[i-1]!=L'\r')) t+=L'\r'; t+=s[i];} auto end=GetWindowTextLengthW(outputBox); SendMessageW(outputBox,EM_SETSEL,end,end); SendMessageW(outputBox,EM_REPLACESEL,FALSE,(LPARAM)t.c_str()); SendMessageW(outputBox,EM_SCROLLCARET,0,0); }
-static void report(const std::wstring& s){ append(L"\n[Error] "+s+L"\n"); put(statusBox,L"Error - see conversation log (copyable)"); }
+static void appendLog(const std::wstring& entry){
+    const auto lastLine=SendMessageW(outputBox,EM_GETLINECOUNT,0,0)-1;
+    const bool openLine=SendMessageW(outputBox,EM_LINEINDEX,lastLine,0)!=GetWindowTextLengthW(outputBox);
+    append((openLine?L"\n":L"")+entry+L"\n");
+}
+static void report(const std::wstring& s){ appendLog(L"[Error] "+s); put(statusBox,L"Error - see conversation log (copyable)"); }
 static int number(HWND h,int lo,int hi,const char* name){ auto s=text(h); size_t pos=0; int v; try{v=std::stoi(s,&pos);}catch(...){throw std::runtime_error(std::string("Invalid ")+name);} if(pos!=s.size()||v<lo||v>hi) throw std::runtime_error(std::string("Out of range: ")+name); return v; }
 static bool maxPromptNeedsLoad(const Settings& loadedSettings, int promptLimit){
     return promptLimit > loadedSettings.context &&
@@ -146,7 +153,7 @@ static void populateDevices(const std::wstring& preferred){
     const auto index=findDevice(preferred);
     SendMessageW(deviceBox,CB_SETCURSEL,index,0);
 }
-static void restore(){ SendMessageW(thinkingBox,BM_SETCHECK,getIni(L"Thinking",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0); auto def=defaultModel();auto saved=getIni(L"Model",def.c_str());put(pathBox,saved.empty()?def:saved);int points=16;try{points=std::stoi(getIni(L"FontPoints",L"16"));}catch(...){points=16;}applyChatFont(points);put(contextBox,getIni(L"Context",L"1024"));put(reserveBox,getIni(L"Reserve",L"128"));put(tokensBox,getIni(L"Tokens",L"128"));put(systemBox,getIni(L"System",L""));SendMessageW(singleBox,BM_SETCHECK,getIni(L"SingleLine",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0); auto d=getIni(L"Device",L"NPU"); populateDevices(d); if(findDevice(d)==CB_ERR){if(!fs::exists(ini)&&d==L"NPU")populateDevices(L"CPU");else append(L"\n[Saved device unavailable; select a device before Load]\n");} }
+static void restore(){ SendMessageW(thinkingBox,BM_SETCHECK,getIni(L"Thinking",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0); auto def=defaultModel();auto saved=getIni(L"Model",def.c_str());put(pathBox,saved.empty()?def:saved);int points=16;try{points=std::stoi(getIni(L"FontPoints",L"16"));}catch(...){points=16;}applyChatFont(points);put(contextBox,getIni(L"Context",L"1024"));put(reserveBox,getIni(L"Reserve",L"128"));put(tokensBox,getIni(L"Tokens",L"128"));put(systemBox,getIni(L"System",L""));SendMessageW(singleBox,BM_SETCHECK,getIni(L"SingleLine",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0); auto d=getIni(L"Device",L"NPU"); populateDevices(d); if(findDevice(d)==CB_ERR){if(!fs::exists(ini)&&d==L"NPU")populateDevices(L"CPU");else appendLog(L"[Saved device unavailable; select a device before Load]");} }
 static void publish(std::string s){std::lock_guard<std::mutex> lock(mx);updates.text+=s;}
 static void finish(bool ok,bool hasModel,std::string status){std::lock_guard<std::mutex> lock(mx);updates.done=true;updates.loaded=hasModel;updates.failed=!ok;updates.status=std::move(status);}
 // 20261129 - Apply Qwen3 hybrid thinking commands only to identifiable compatible models.
@@ -360,7 +367,7 @@ static void saveWebXrSettings(){
     if(!WritePrivateProfileStringW(L"Chat",L"WebXrPort",std::to_wstring(port).c_str(),ini.c_str())||
        !WritePrivateProfileStringW(L"Chat",L"WebXrIp",text(webXrIpBox).c_str(),ini.c_str())||
        !WritePrivateProfileStringW(L"Chat",L"WebXrFolder",text(webXrFolderBox).c_str(),ini.c_str()))
-        throw std::runtime_error("Cannot save WebXR Server settings");
+        throw std::runtime_error("Cannot save " + utf8(webXrServerLabel) + " settings");
 }
 static void restoreWebXrSettings(){
     put(webXrPortBox,ini.empty()?L"8443":getIni(L"WebXrPort",getIni(L"HttpsApiPort",L"8443").c_str()));
@@ -389,14 +396,17 @@ static void chooseWebXrFolder(){
     if(found)put(webXrFolderBox,path);
 }
 static bool skipsApiChecks(){return SendMessageW(skipApiChecksBox,BM_GETCHECK,0,0)==BST_CHECKED;}
+static bool validApiKey(const std::wstring& key){
+    return !key.empty()&&key.size()<=256&&
+        std::none_of(key.begin(),key.end(),[](wchar_t c){return c<=32||c>=127;});
+}
 static void saveApiSettings(){
     if(ini.empty())throw std::runtime_error("Settings directory unavailable");
     const auto port=number(apiPortBox,1,65535,"API port");
     const auto key=text(apiKeyBox);
     const bool requireKey=!skipsApiChecks();
     const bool retiredKey=obsoleteApiKey(key);
-    const bool validKey=!key.empty()&&key.size()<=256&&
-        std::none_of(key.begin(),key.end(),[](wchar_t c){return c<=32||c>=127;});
+    const bool validKey=validApiKey(key);
     if(requireKey&&retiredKey) throw std::runtime_error("API key contains the retired product name; enter a new key");
     if(requireKey&&!validKey) throw std::runtime_error("API key must be printable ASCII without spaces (1-256 characters)");
     if(!WritePrivateProfileStringW(L"Chat",L"ApiPort",std::to_wstring(port).c_str(),ini.c_str())||
@@ -407,7 +417,7 @@ static void saveApiSettings(){
 static void restoreApiSettings(){
     put(apiPortBox,ini.empty()?L"8080":getIni(L"ApiPort",L"8080"));
     auto key=ini.empty()?std::wstring{}:getIni(L"ApiKey",L"");if(key.empty()||obsoleteApiKey(key))key=newApiKey();put(apiKeyBox,key);
-    const bool skipChecks=!ini.empty()&&getIni(L"RequireApiKey",L"1")==L"0";
+    const bool skipChecks=ini.empty()||getIni(L"RequireApiKey",L"0")==L"0";
     SendMessageW(skipApiChecksBox,BM_SETCHECK,skipChecks?BST_CHECKED:BST_UNCHECKED,0);
     restoreWebXrSettings();
     updateServerUrls();
@@ -417,15 +427,18 @@ static void refreshApi(){
     const bool running=apiServer.running();
     EnableWindow(apiBox,!closing&&!apiStopping);
     EnableWindow(webXrBox,!closing&&!webXrStopping);
-    EnableWindow(skipApiChecksBox,!running&&!closing);
+    EnableWindow(skipApiChecksBox,!closing&&!apiStopping);
     EnableWindow(webXrIpBox,!webXrServer.running()&&!closing);
     EnableWindow(webXrChooseButton,!webXrServer.running()&&!closing);
     EnableWindow(webXrOpenButton,!closing);
+    EnableWindow(webXrBrowserButton,webXrServer.running()&&!webXrStopping&&!closing);
+    EnableWindow(webXrAppWindowButton,webXrServer.running()&&!webXrStopping&&!closing);
     SendMessageW(apiPortBox,EM_SETREADONLY,apiServer.running()||closing,0);
     SendMessageW(webXrPortBox,EM_SETREADONLY,webXrServer.running()||closing,0);
     SendMessageW(apiKeyBox,EM_SETREADONLY,running||closing||skipsApiChecks(),0);
 }
 static void stopServer(bool webXr){
+    if(webXr)browser_preview::close();
     auto& server=webXr?webXrServer:apiServer;
     auto& stopping=webXr?webXrStopping:apiStopping;
     server.requestStop();
@@ -436,7 +449,7 @@ static void stopServer(bool webXr){
 static void stopServers(){stopServer(false);stopServer(true);}
 static void toggleServer(bool webXr){
     const auto box=webXr?webXrBox:apiBox;
-    const std::wstring label=webXr?L"WebXR Server":L"API server";
+    const std::wstring label=webXr?webXrServerLabel:L"API server";
     if(SendMessageW(box,BM_GETCHECK,0,0)!=BST_CHECKED){
         stopServer(webXr);
         put(statusBox,label+L" stopping");
@@ -446,7 +459,7 @@ static void toggleServer(bool webXr){
         const auto port=number(webXr?webXrPortBox:apiPortBox,1,65535,webXr?"WebXR port":"API port");
         auto& other=webXr?apiServer:webXrServer;
         if(other.running()&&port==number(webXr?apiPortBox:webXrPortBox,1,65535,"Server port"))
-            throw std::runtime_error("Use different ports for API Server and WebXR Server");
+            throw std::runtime_error("Use different ports for API Server and " + utf8(webXrServerLabel));
         if(webXr){
             selectWebXrIp(text(webXrIpBox));
             const auto root=webXrFolder();
@@ -454,21 +467,19 @@ static void toggleServer(bool webXr){
             updateServerUrls();
             auto tls=std::make_shared<ovapi::TlsCredentials>(text(webXrIpBox),httpsCertificatePath());
             webXrServer.startWebXr(static_cast<unsigned short>(port),std::move(tls),root);
-            append(L"\n[WebXR Server: "+text(webXrUrlBox)+L"]\n[WebXR folder: "+root.wstring()+
-                   L"]\n[HTTPS public root certificate: "+httpsCertificatePath().wstring()+L"]\n");
+            appendLog(std::wstring(L"[")+webXrServerLabel+L": "+text(webXrUrlBox)+L"]\n[WebXR folder: "+root.wstring()+
+                      L"]\n[HTTPS public root certificate: "+httpsCertificatePath().wstring()+L"]");
         }else{
             save(readUI());
             saveApiSettings();
             updateServerUrls();
             const bool skipChecks=skipsApiChecks();
+            const auto savedKey=text(apiKeyBox);
             std::optional<std::string> key;
-            if(!skipChecks)key=utf8(text(apiKeyBox));
-            apiServer.start(static_cast<unsigned short>(port),std::move(key),
-                [skipChecks](const auto& route,const auto& request,auto& response,const auto& stop){
-                    dispatchApi(route,request,response,stop,skipChecks);
-                });
-            append(L"\n[API server: "+text(apiUrlBox)+
-                   (skipChecks?L" (API key and model ID checks disabled)]\n":L"]\n"));
+            if(validApiKey(savedKey)&&!obsoleteApiKey(savedKey))key=utf8(savedKey);
+            apiServer.start(static_cast<unsigned short>(port),std::move(key),dispatchApi,skipChecks);
+            appendLog(L"[API server: "+text(apiUrlBox)+
+                      (skipChecks?L" (API key and model ID checks disabled)]":L"]"));
         }
         put(statusBox,label+L" started");
         refreshApi();
@@ -480,16 +491,17 @@ static void toggleServer(bool webXr){
 }
 static void pollServer(ovapi::Server& server,HWND box,bool& stopping,bool webXr){
     const auto error=server.takeError();
-    if(!error.empty())report((webXr?L"WebXR Server: ":L"")+wide(error));
+    if(!error.empty())report(webXr?std::wstring(webXrServerLabel)+L": "+wide(error):wide(error));
     for(const auto& message:server.takeRequestMessages())
-        append(std::wstring(webXr?L"\n[WebXR Server] ":L"\n[API] ")+wide(message)+L"\n");
+        appendLog((webXr?std::wstring(L"[")+webXrServerLabel+L"] ":L"[API] ")+wide(message));
     if(server.running())return;
     server.reap();
     if(stopping||SendMessageW(box,BM_GETCHECK,0,0)==BST_CHECKED){
+        if(webXr)browser_preview::close();
         stopping=false;
         SendMessageW(box,BM_SETCHECK,BST_UNCHECKED,0);
         refreshApi();
-        if(!closing&&error.empty())put(statusBox,webXr?L"WebXR Server stopped":L"API server stopped");
+        if(!closing&&error.empty())put(statusBox,webXr?std::wstring(webXrServerLabel)+L" stopped":L"API server stopped");
     }
 }
 
@@ -502,7 +514,7 @@ static void loadSelectedModel(){
     active=settings;
     loaded=false;
     updateMaxPrompt();
-    append(L"\n[Loading "+settings.path+L" on "+settings.device+L"]\n");
+    appendLog(L"[Loading "+settings.path+L" on "+settings.device+L"]");
     put(statusBox,L"Loading model...");
     submit({Job::Load,settings,{}});
 }
@@ -526,43 +538,72 @@ static void downloadGguf(){
 static HWND control(const wchar_t* cls,const wchar_t* title,DWORD style,int id=0,DWORD ex=0){auto h=CreateWindowExW(ex,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,0,0,wnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);if(!h)throw std::runtime_error("Cannot create UI control");SendMessageW(h,WM_SETFONT,(WPARAM)font,TRUE);return h;}
 // 20261129 - Collapse model settings without changing their values or the loaded model.
 static void layout(int w,int h){
-    auto m=[](HWND a,int x,int y,int ww,int hh){MoveWindow(a,x,y,std::max(1,ww),std::max(1,hh),TRUE);};
-    const bool expanded=SendMessageW(settingsBox,BM_GETCHECK,0,0)==BST_CHECKED;
-    m(settingsBox,12,10,100,26);m(websiteLink,120,13,78,24);m(channelLink,208,13,63,24);
-    m(chatVrmLink,281,13,160,24);
-    m(maxPromptHint,451,10,w-451-(expanded?12:200),31);
-    for(HWND a:{lPath,pathBox,browseBtn,ggufDownloadBtn,lDevice,deviceBox,lContext,contextBox,lReserve,reserveBox,lTokens,tokensBox,resetBtn,thinkingBox,apiBox,lApiPort,apiPortBox,skipApiChecksBox,lApiKey,apiKeyBox,apiUrlBox,lApiLocal,lApiLan,lApiName,apiLanBox,apiNameBox,
-                webXrBox,webXrPortBox,webXrIpBox,webXrUrlBox,lWebXrPort,lWebXrIp,lWebXrUrl,webXrCertificateButton,
-                lWebXrFolder,webXrFolderBox,webXrChooseButton,webXrOpenButton})
-        ShowWindow(a,expanded?SW_SHOW:SW_HIDE);
-    if(expanded){
-        m(lPath,12,47,95,22);m(pathBox,110,44,w-460,26);m(ggufDownloadBtn,w-342,44,142,26);
-        m(browseBtn,w-192,44,86,26);m(loadBtn,w-98,44,86,26);
-        m(lDevice,12,82,95,22);m(deviceBox,110,78,w-242,200);m(thinkingBox,w-120,78,108,26);
-        m(lContext,12,116,100,22);m(contextBox,114,112,75,26);m(lReserve,201,116,104,22);m(reserveBox,307,112,65,26);
-        m(lTokens,385,116,85,22);m(tokensBox,474,112,68,26);m(resetBtn,554,112,124,26);m(saveBtn,w-98,112,86,26);
-        // 20261130 - Keep all API values selectable and copyable in the requested order.
-        m(apiBox,12,146,110,26);m(lApiPort,126,150,35,22);m(apiPortBox,166,146,60,26);m(skipApiChecksBox,244,146,250,26);
-        m(lApiLocal,12,184,100,22);m(apiUrlBox,114,180,w-126,26);
-        m(lApiLan,12,218,100,22);m(apiLanBox,114,214,w-126,26);
-        m(lApiName,12,252,100,22);m(apiNameBox,114,248,w-126,26);
-        m(lApiKey,12,286,100,22);m(apiKeyBox,114,282,w-126,26);
-        m(webXrBox,12,316,110,26);m(lWebXrPort,126,320,35,22);m(webXrPortBox,166,316,60,26);
-        m(webXrCertificateButton,244,316,155,26);
-        m(lWebXrIp,12,354,100,22);m(webXrIpBox,114,350,170,220);
-        m(lWebXrUrl,300,354,92,22);m(webXrUrlBox,394,350,w-406,26);
-        m(lWebXrFolder,12,388,100,22);m(webXrFolderBox,114,384,w-328,26);
-        m(webXrChooseButton,w-206,384,94,26);m(webXrOpenButton,w-106,384,94,26);
-    }else{
-        m(loadBtn,w-192,10,86,26);m(saveBtn,w-98,10,86,26);
+    auto place=[](HWND control,int x,int y,int width,int height){
+        MoveWindow(control,x,y,std::max(1,width),std::max(1,height),TRUE);
+    };
+    TEXTMETRICW metrics{};
+    int fontHeight=14;
+    int serverLabelWidth=165;
+    if(auto dc=GetDC(wnd)){
+        const auto previous=SelectObject(dc,font);
+        if(GetTextMetricsW(dc,&metrics))fontHeight=metrics.tmHeight;
+        SIZE serverLabelSize{};
+        if(GetTextExtentPoint32W(dc,webXrServerLabel,lstrlenW(webXrServerLabel),&serverLabelSize))
+            serverLabelWidth=std::max(serverLabelWidth,static_cast<int>(serverLabelSize.cx)+24);
+        if(previous)SelectObject(dc,previous);
+        ReleaseDC(wnd,dc);
     }
-    const int systemY=expanded?418:44;
-    const int outputY=systemY+38;
-    m(lSystem,12,systemY+4,95,22);m(systemBox,110,systemY,w-122,26);
-    m(outputBox,12,outputY,w-24,h-156-outputY);
-    m(singleBox,12,h-146,150,24);m(fontLabel,170,h-146,120,24);m(fontSlider,295,h-150,220,30);
-    m(inputBox,12,h-120,w-124,80);m(sendBtn,w-100,h-120,88,34);m(stopBtn,w-100,h-80,88,34);
-    m(clearBtn,12,h-32,110,24);m(statusBox,134,h-31,w-146,25);
+    const int lineHeight=fontHeight+5;
+    const int rowStep=lineHeight+3;
+    const int margin=5;
+    const auto rowY=[=](int row){return margin+row*rowStep;};
+    auto cell=[&](HWND control,int x,int row,int width){place(control,x,rowY(row),width,lineHeight);};
+    auto label=[&](HWND control,int x,int row,int width){place(control,x,rowY(row)+2,width,fontHeight+1);};
+    const bool expanded=SendMessageW(settingsBox,BM_GETCHECK,0,0)==BST_CHECKED;
+    cell(settingsBox,12,0,100);
+    label(websiteLink,120,0,78);label(channelLink,208,0,63);label(chatVrmLink,281,0,160);
+    place(maxPromptHint,451,rowY(0)+1,w-451-(expanded?12:200),lineHeight);
+    for(HWND control:{lPath,pathBox,browseBtn,ggufDownloadBtn,lDevice,deviceBox,lContext,contextBox,lReserve,reserveBox,lTokens,tokensBox,resetBtn,thinkingBox,apiBox,lApiPort,apiPortBox,skipApiChecksBox,lApiKey,apiKeyBox,apiUrlBox,lApiLocal,lApiLan,lApiName,apiLanBox,apiNameBox,
+                webXrBox,webXrPortBox,webXrIpBox,webXrUrlBox,lWebXrPort,lWebXrIp,lWebXrUrl,webXrCertificateButton,
+                lWebXrFolder,webXrFolderBox,webXrChooseButton,webXrOpenButton,webXrBrowserButton,webXrAppWindowButton})
+        ShowWindow(control,expanded?SW_SHOW:SW_HIDE);
+    if(expanded){
+        label(lPath,12,1,95);cell(pathBox,110,1,w-460);cell(ggufDownloadBtn,w-342,1,142);
+        cell(browseBtn,w-192,1,86);cell(loadBtn,w-98,1,86);
+        label(lDevice,12,2,95);place(deviceBox,110,rowY(2),w-242,200);cell(thinkingBox,w-120,2,108);
+        label(lContext,12,3,100);cell(contextBox,114,3,75);label(lReserve,201,3,104);cell(reserveBox,307,3,65);
+        label(lTokens,385,3,85);cell(tokensBox,474,3,68);cell(resetBtn,554,3,124);cell(saveBtn,w-98,3,86);
+        cell(apiBox,12,4,110);label(lApiPort,126,4,35);cell(apiPortBox,166,4,60);cell(skipApiChecksBox,244,4,250);
+        const int rightColumn=w*42/100;
+        const int rightField=rightColumn+90;
+        label(lApiLocal,12,5,100);cell(apiUrlBox,114,5,rightColumn-126);
+        label(lApiLan,rightColumn,5,88);cell(apiLanBox,rightField,5,w-rightField-12);
+        label(lApiName,12,6,100);cell(apiNameBox,114,6,rightColumn-126);
+        label(lApiKey,rightColumn,6,88);cell(apiKeyBox,rightField,6,w-rightField-12);
+        const int serverControlsOffset=serverLabelWidth-110;
+        cell(webXrBox,12,7,serverLabelWidth);label(lWebXrPort,126+serverControlsOffset,7,35);cell(webXrPortBox,166+serverControlsOffset,7,60);
+        cell(webXrAppWindowButton,244+serverControlsOffset,7,130);cell(webXrBrowserButton,380+serverControlsOffset,7,135);
+        cell(webXrCertificateButton,521+serverControlsOffset,7,130);
+        label(lWebXrIp,12,8,100);place(webXrIpBox,114,rowY(8),170,220);
+        label(lWebXrUrl,300,8,92);cell(webXrUrlBox,394,8,w-406);
+        label(lWebXrFolder,12,9,100);cell(webXrFolderBox,114,9,w-328);
+        cell(webXrChooseButton,w-206,9,94);cell(webXrOpenButton,w-106,9,94);
+    }else{
+        cell(loadBtn,w-192,0,86);cell(saveBtn,w-98,0,86);
+    }
+    const int systemRow=expanded?10:1;
+    label(lSystem,12,systemRow,95);cell(systemBox,110,systemRow,w-122);
+    const int outputY=rowY(systemRow+1);
+    const int footerY=h-margin-lineHeight;
+    const int inputHeight=std::max(2*lineHeight+3,fontHeight*4);
+    const int inputY=footerY-3-inputHeight;
+    const int chatToolsY=inputY-rowStep;
+    place(outputBox,12,outputY,w-24,chatToolsY-outputY-3);
+    place(singleBox,12,chatToolsY,150,lineHeight);place(fontLabel,170,chatToolsY+2,120,fontHeight+1);
+    place(fontSlider,295,chatToolsY,220,lineHeight);
+    place(inputBox,12,inputY,w-124,inputHeight);
+    place(sendBtn,w-100,inputY,88,lineHeight);place(stopBtn,w-100,inputY+rowStep,88,lineHeight);
+    place(clearBtn,12,footerY,110,lineHeight);place(statusBox,134,footerY+1,w-146,fontHeight+2);
 }
 static std::wstring chatVrmUrl(LANGID language) {
     const wchar_t* code = L"en";
@@ -615,13 +656,12 @@ static void enumerateDevices(){
     if(deviceCatalog.empty())report(L"No inference devices detected");
 }
 // 20261130 - Migrate legacy settings once, retaining the existing API credentials.
-static void createUI(){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);maxPromptHint=control(L"STATIC",L"",SS_LEFT);settingsBox=control(L"BUTTON",L"Settings",BS_AUTOCHECKBOX|WS_TABSTOP,110);SendMessageW(settingsBox,BM_SETCHECK,BST_CHECKED,0);thinkingBox=control(L"BUTTON",L"Thinking",BS_AUTOCHECKBOX|WS_TABSTOP,113);apiBox=control(L"BUTTON",L"API Server",BS_AUTOCHECKBOX|WS_TABSTOP,114);skipApiChecksBox=control(L"BUTTON",L"Skip API key and model ID checks",BS_AUTOCHECKBOX|WS_TABSTOP,115);lApiPort=control(L"STATIC",L"Port",0);apiPortBox=control(L"EDIT",L"8080",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lApiKey=control(L"STATIC",L"API key",0);apiKeyBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);apiUrlBox=control(L"EDIT",L"",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lApiLocal=control(L"STATIC",L"AI local URL",0);lApiLan=control(L"STATIC",L"AI LAN URL",0);lApiName=control(L"STATIC",L"AI name",0);apiLanBox=control(L"EDIT",L"",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);apiNameBox=control(L"EDIT",L"r800zz",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);websiteLink=control(WC_LINK,L"<a href=\"https://vr180g.com\">vr180g.com</a>",WS_TABSTOP,111);channelLink=control(WC_LINK,L"<a href=\"https://www.youtube.com/@R800ZZ\">R800ZZ</a>",WS_TABSTOP,112);
+static void createUI(){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);maxPromptHint=control(L"STATIC",L"",SS_LEFT);settingsBox=control(L"BUTTON",L"Settings",BS_AUTOCHECKBOX|WS_TABSTOP,110);SendMessageW(settingsBox,BM_SETCHECK,BST_CHECKED,0);thinkingBox=control(L"BUTTON",L"Thinking",BS_AUTOCHECKBOX|WS_TABSTOP,113);apiBox=control(L"BUTTON",L"API Server",BS_AUTOCHECKBOX|WS_TABSTOP,114);skipApiChecksBox=control(L"BUTTON",L"Skip API key and model ID checks",BS_AUTOCHECKBOX|WS_TABSTOP,115);lApiPort=control(L"STATIC",L"Port",0);apiPortBox=control(L"EDIT",L"8080",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);apiUrlBox=control(L"EDIT",L"",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lApiLocal=control(L"STATIC",L"AI local URL",0);lApiLan=control(L"STATIC",L"AI LAN URL",0);lApiName=control(L"STATIC",L"AI name",0);apiLanBox=control(L"EDIT",L"",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);apiNameBox=control(L"EDIT",L"r800zz",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lApiKey=control(L"STATIC",L"API key",0);apiKeyBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);websiteLink=control(WC_LINK,L"<a href=\"https://vr180g.com\">vr180g.com</a>",WS_TABSTOP,111);channelLink=control(WC_LINK,L"<a href=\"https://www.youtube.com/@R800ZZ\">R800ZZ</a>",WS_TABSTOP,112);
     const auto chatVrmAnchor = L"<a href=\"" + chatVrmUrl(GetUserDefaultUILanguage()) + L"\">ChatVRM_R800ZZ_Edition</a>";
     chatVrmLink = control(WC_LINK, chatVrmAnchor.c_str(), WS_TABSTOP, 117);
-    webXrBox=control(L"BUTTON",L"WebXR Server",BS_AUTOCHECKBOX|WS_TABSTOP,120);
+    webXrBox=control(L"BUTTON",webXrServerLabel,BS_AUTOCHECKBOX|WS_TABSTOP,120);
     lWebXrPort=control(L"STATIC",L"Port",0);
     webXrPortBox=control(L"EDIT",L"8443",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);
-    webXrCertificateButton=control(L"BUTTON",L"Certificate folder",WS_TABSTOP,119);
     lWebXrIp=control(L"STATIC",L"HTTPS IPv4",0);
     webXrIpBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,118);
     lWebXrUrl=control(L"STATIC",L"WebXR URL",0);
@@ -630,6 +670,9 @@ static void createUI(){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);maxPromptHin
     webXrFolderBox=control(L"EDIT",L"",ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);
     webXrChooseButton=control(L"BUTTON",L"Choose...",WS_TABSTOP,121);
     webXrOpenButton=control(L"BUTTON",L"Open folder",WS_TABSTOP,122);
+    webXrAppWindowButton=control(L"BUTTON",L"PC Window Server...",WS_TABSTOP,124);
+    webXrBrowserButton=control(L"BUTTON",L"PC Browser Server...",WS_TABSTOP,123);
+    webXrCertificateButton=control(L"BUTTON",L"Certificate folder",WS_TABSTOP,119);
     lPath=control(L"STATIC",L"Model file",0);pathBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);browseBtn=control(L"BUTTON",L"Browse...",WS_TABSTOP,101);ggufDownloadBtn=control(L"BUTTON",L"Download GGUF...",WS_TABSTOP,116);loadBtn=control(L"BUTTON",L"Load",WS_TABSTOP,102);lDevice=control(L"STATIC",L"Device",0);deviceBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);lContext=control(L"STATIC",L"Max prompt",0);contextBox=control(L"EDIT",L"1024",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lReserve=control(L"STATIC",L"Min response",0);reserveBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lTokens=control(L"STATIC",L"Max output",0);tokensBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);saveBtn=control(L"BUTTON",L"Save",WS_TABSTOP,103);lSystem=control(L"STATIC",L"System prompt",0);systemBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE); outputBox=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);inputBox=control(L"EDIT",L"",ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(outputBox,EM_SETLIMITTEXT,0x7ffffffe,0);SendMessageW(inputBox,EM_SETLIMITTEXT,1000000,0);sendBtn=control(L"BUTTON",L"Send",WS_TABSTOP,104);stopBtn=control(L"BUTTON",L"Stop",WS_TABSTOP,105);clearBtn=control(L"BUTTON",L"New chat",WS_TABSTOP,106);resetBtn=control(L"BUTTON",L"Reset settings",WS_TABSTOP,107);singleBox=control(L"BUTTON",L"Single line",BS_AUTOCHECKBOX|WS_TABSTOP,108);statusBox=control(L"STATIC",L"Select a model file to load",SS_LEFT);fontLabel=control(L"STATIC",L"Font size: 16 pt",SS_LEFT);fontSlider=control(TRACKBAR_CLASSW,L"",TBS_AUTOTICKS|WS_TABSTOP,109);SendMessageW(fontSlider,TBM_SETRANGE,TRUE,MAKELPARAM(10,36));SendMessageW(fontSlider,TBM_SETTICFREQ,2,0);try{PWSTR p=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&p)))throw std::runtime_error("Cannot locate LocalAppData");fs::path d(p);CoTaskMemFree(p);auto legacy=d/L"OVChat"/L"settings.ini";d/=L"ChatR800ZZ";fs::create_directories(d);ini=d/L"settings.ini";if(!fs::exists(ini)&&fs::is_regular_file(legacy))fs::copy_file(legacy,ini);}catch(const std::exception& e){report(wide(e.what()));} enumerateDevices(); if(!ini.empty())restore();else {put(pathBox,defaultModel());applyChatFont(16);SendMessageW(deviceBox,CB_SETCURSEL,0,0);}restoreApiSettings();worker=std::thread(runWorker);
     SetTimer(wnd,1,50,nullptr);refresh();}
 static void closeWindow(){if(!closing){try{save(readUI());saveApiSettings();saveWebXrSettings();}catch(const std::exception& e){report(wide(e.what()));}closing=true;stopRequested=true;stopServers();refresh();}if(busy||anyServerRunning()){put(statusBox,L"Waiting for current inference operation to finish...");return;} {std::lock_guard<std::mutex> lock(mx);pending.kind=Job::Quit;queued=true;}cv.notify_one();if(worker.joinable())worker.join();DestroyWindow(wnd);}
@@ -675,21 +718,44 @@ static LRESULT drawLoadButton(const NMCUSTOMDRAW& draw) {
     return CDRF_SKIPDEFAULT;
 }
 
-static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{switch(msg){case WM_CREATE:wnd=h;createUI();return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)lp;p->ptMinTrackSize={870,754};return 0;}case WM_SIZE:if(outputBox)layout(LOWORD(lp),HIWORD(lp));return 0;case WM_HSCROLL:if((HWND)lp==fontSlider){applyChatFont((int)SendMessageW(fontSlider,TBM_GETPOS,0,0));return 0;}break;case WM_NOTIFY:{auto n=reinterpret_cast<const NMHDR*>(lp);
+static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{switch(msg){case WM_CREATE:wnd=h;createUI();return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)lp;p->ptMinTrackSize={870,580};return 0;}case WM_SIZE:if(outputBox)layout(LOWORD(lp),HIWORD(lp));return 0;case WM_HSCROLL:if((HWND)lp==fontSlider){applyChatFont((int)SendMessageW(fontSlider,TBM_GETPOS,0,0));return 0;}break;case WM_NOTIFY:{auto n=reinterpret_cast<const NMHDR*>(lp);
     if(n && n->hwndFrom == loadBtn && n->code == NM_CUSTOMDRAW)
         return drawLoadButton(*reinterpret_cast<const NMCUSTOMDRAW*>(lp));
     if(n&&(n->code==NM_CLICK||n->code==NM_RETURN)){if(n->hwndFrom==websiteLink){openLink(L"https://vr180g.com");return 0;}if(n->hwndFrom==channelLink){openLink(L"https://www.youtube.com/@R800ZZ");return 0;}
         if(n->hwndFrom==chatVrmLink){openLink(chatVrmUrl(GetUserDefaultUILanguage()).c_str());return 0;}
     }break;}case WM_COMMAND:if(contextBox&&(HWND)lp==contextBox&&(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==EN_KILLFOCUS)){updateMaxPrompt(HIWORD(wp)==EN_KILLFOCUS);return 0;}if(HIWORD(wp)==EN_CHANGE&&pathBox&&(HWND)lp==pathBox&&deviceBox){auto previous=selectedDevice();populateDevices(previous);return 0;}if(webXrUrlBox&&((HIWORD(wp)==EN_CHANGE&&((HWND)lp==apiPortBox||(HWND)lp==webXrPortBox))||(HIWORD(wp)==CBN_SELCHANGE&&(HWND)lp==webXrIpBox))){updateServerUrls();return 0;}if(HIWORD(wp)!=BN_CLICKED)break;switch(LOWORD(wp)){case 101:if(!busy)browse();break;case 116:if(!busy)downloadGguf();break;case 102:loadSelectedModel();break;case 103:if(!busy){save(readUI());saveApiSettings();saveWebXrSettings();put(statusBox,L"Settings saved");}break;case 104:if(!busy&&loaded){auto s=readUI();if(s.path!=active.path||s.device!=active.device||s.reserve!=active.reserve||s.system!=active.system)throw std::runtime_error("Settings changed: click Load to apply them");auto q=text(inputBox);if(q.find_first_not_of(L" \t\r\n")==std::wstring::npos)break;auto prompt=utf8(q);save(s);s.context=effectiveMaxPrompt.load();append(L"\nYou: "+q+L"\nAI: ");put(inputBox,L"");put(statusBox,L"Generating...");submit({Job::Ask,s,prompt});}break;case 105:if(busy){stopRequested=true;put(statusBox,L"Stop requested (generation only)");}break;case 106:if(!busy){put(outputBox,L"");submit({Job::Clear,{},{}});}break;
 // 20261128 - Reset persisted settings; require explicit Load before further generation.
-case 107:if(!busy){Settings defaults;defaults.path=defaultModel();auto i=findDevice(L"NPU");if(i==CB_ERR)i=devices.empty()?CB_ERR:0;SendMessageW(deviceBox,CB_SETCURSEL,i,0);defaults.device=selectedDevice();save(defaults);put(pathBox,defaults.path);applyChatFont(defaults.fontPoints);put(contextBox,L"1024");put(reserveBox,L"128");put(tokensBox,L"128");put(systemBox,L"");SendMessageW(singleBox,BM_SETCHECK,BST_UNCHECKED,0);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);apiThinking=false;apiMaxOutput=defaults.tokens;stopServers();put(apiPortBox,L"8080");put(webXrPortBox,L"8443");selectWebXrIp(L"");put(webXrFolderBox,defaultWebXrFolder().c_str());put(apiKeyBox,newApiKey());SendMessageW(skipApiChecksBox,BM_SETCHECK,BST_UNCHECKED,0);updateServerUrls();saveApiSettings();saveWebXrSettings();loaded=false;put(statusBox,L"Resetting settings...");submit({Job::Reset,{},{}});}break;
-case 114:toggleServer(false);break;case 115:refreshApi();break;
+case 107:if(!busy){Settings defaults;defaults.path=defaultModel();auto i=findDevice(L"NPU");if(i==CB_ERR)i=devices.empty()?CB_ERR:0;SendMessageW(deviceBox,CB_SETCURSEL,i,0);defaults.device=selectedDevice();save(defaults);put(pathBox,defaults.path);applyChatFont(defaults.fontPoints);put(contextBox,L"1024");put(reserveBox,L"128");put(tokensBox,L"128");put(systemBox,L"");SendMessageW(singleBox,BM_SETCHECK,BST_UNCHECKED,0);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);apiThinking=false;apiMaxOutput=defaults.tokens;stopServers();put(apiPortBox,L"8080");put(webXrPortBox,L"8443");selectWebXrIp(L"");put(webXrFolderBox,defaultWebXrFolder().c_str());put(apiKeyBox,newApiKey());SendMessageW(skipApiChecksBox,BM_SETCHECK,BST_CHECKED,0);updateServerUrls();saveApiSettings();saveWebXrSettings();loaded=false;put(statusBox,L"Resetting settings...");submit({Job::Reset,{},{}});}break;
+case 114:toggleServer(false);break;
+case 115:{
+    const bool skip=skipsApiChecks();
+    if(apiServer.running()){
+        try{apiServer.setSkipApiChecks(skip);}
+        catch(...){SendMessageW(skipApiChecksBox,BM_SETCHECK,BST_CHECKED,0);refreshApi();throw;}
+        appendLog(skip?L"[API] API key and model ID checks disabled":L"[API] API key and model ID checks enabled");
+    }
+    refreshApi();
+    break;
+}
 case 120:toggleServer(true);break;
 case 121:if(!webXrServer.running())chooseWebXrFolder();break;
 case 122:openLink(webXrFolder().c_str());break;
+case 123:
+    if(webXrServer.running()&&!webXrStopping&&!closing)
+        browser_preview::open(wnd,text(webXrUrlBox),ini.parent_path()/L"browser-preview");
+    break;
+case 124:
+    if(webXrServer.running()&&!webXrStopping&&!closing)
+        browser_preview::openAppWindow(wnd,text(webXrUrlBox));
+    break;
 case 119:openLink(httpsCertificatePath().parent_path().c_str());break;
-case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClientRect(wnd,&r))throw std::runtime_error("Cannot obtain window size");layout(r.right,r.bottom);break;}}return 0;case WM_TIMER:{pollServer(apiServer,apiBox,apiStopping,false);pollServer(webXrServer,webXrBox,webXrStopping,true);Result r;{std::lock_guard<std::mutex> lock(mx);r=std::move(updates);updates={};}if(!r.text.empty())append(wide(r.text));if(r.done){busy=false;generating=false;loaded=r.loaded;updateMaxPrompt();if(r.failed)report(wide(r.status));else {put(statusBox,wide(r.status));if(activeJob==Job::Load&&r.loaded)append(L"["+wide(r.status)+L"]\n");}refresh();}if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
+case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClientRect(wnd,&r))throw std::runtime_error("Cannot obtain window size");layout(r.right,r.bottom);break;}}return 0;case WM_TIMER:{pollServer(apiServer,apiBox,apiStopping,false);pollServer(webXrServer,webXrBox,webXrStopping,true);Result r;{std::lock_guard<std::mutex> lock(mx);r=std::move(updates);updates={};}if(!r.text.empty())append(wide(r.text));if(r.done){busy=false;generating=false;loaded=r.loaded;updateMaxPrompt();if(r.failed)report(wide(r.status));else {put(statusBox,wide(r.status));if(activeJob==Job::Load&&r.loaded)appendLog(L"["+wide(r.status)+L"]");}refresh();}if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
+    struct Apartment {
+        HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        ~Apartment(){if(SUCCEEDED(initialized))CoUninitialize();}
+    } apartment;
+
     INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_BAR_CLASSES|ICC_LINK_CLASS};
     if(!InitCommonControlsEx(&ic))return 4;
 
@@ -708,7 +774,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
 
     const std::wstring title=std::wstring(L"ChatR800ZZ v")+version;
     auto h=CreateWindowW(c.lpszClassName,title.c_str(),WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT,CW_USEDEFAULT,1000,824,nullptr,nullptr,inst,nullptr);
+        CW_USEDEFAULT,CW_USEDEFAULT,1000,738,nullptr,nullptr,inst,nullptr);
     if(!h)return 2;
     ShowWindow(h,show);
     UpdateWindow(h);

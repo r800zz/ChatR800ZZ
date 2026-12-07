@@ -13,6 +13,7 @@
 #include <utility>
 #include <string>
 #include <stdexcept>
+#include <set>
 
 namespace ovapi {
 using Json = nlohmann::json;
@@ -26,7 +27,7 @@ class Response {
     SOCKET socket_ = INVALID_SOCKET;
     TlsConnection* tls_ = nullptr;
     friend class Server;
-    bool started_ = false, streaming_ = false, headOnly_ = false;
+    bool started_ = false, streaming_ = false, headOnly_ = false, allowCors_ = true;
     void sendAll(const std::string& data);
     void headers(int status, const std::string& type, const std::string& length,
                  const std::string& extra = {});
@@ -34,6 +35,9 @@ public:
     explicit Response(SOCKET s, TlsConnection* tls) : socket_(s), tls_(tls) {}
     bool started() const { return started_; }
     void json(int status, const Json& value);
+    void bytes(const char* type, const std::string& data);
+    void beginBinary(const char* type);
+    void redirect(const char* location);
     void empty();
     bool headOnly() const { return headOnly_; }
     void fileHeaders(int status, const char* type, uint64_t length, const std::string& contentRange);
@@ -45,9 +49,10 @@ public:
 };
 class Server {
 public:
-    using Handler = std::function<void(const std::string&, const Json&, Response&, const std::atomic<bool>&)>;
+    using Handler = std::function<void(const std::string&, const Json&, Response&, const std::atomic<bool>&, bool)>;
     ~Server();
-    void start(unsigned short port, std::optional<std::string> key, Handler handler);
+    void start(unsigned short port, std::optional<std::string> key, Handler handler, bool skipChecks = false);
+    void setSkipApiChecks(bool skip);
     void startWebXr(unsigned short port, std::shared_ptr<TlsCredentials> tls,
                     const std::filesystem::path& webRoot);
     void requestStop();
@@ -63,9 +68,12 @@ private:
              const Handler& handler, TlsCredentials* tls, const std::filesystem::path& webRoot);
     void handle(SOCKET client, unsigned short port, const std::optional<std::string>& key,
                 const Handler& handler, TlsConnection* tls, const std::filesystem::path& webRoot);
+    void runClient(SOCKET client, unsigned short port, const std::optional<std::string>& key,
+                   const Handler& handler, TlsCredentials* tls, const std::filesystem::path& webRoot);
     std::atomic<bool> stop_{false}, running_{false};
+    std::atomic<bool> skipApiChecks_{false}, hasApiKey_{false};
     std::mutex mutex_;
-    SOCKET client_ = INVALID_SOCKET;
+    std::set<SOCKET> clients_;
     std::thread thread_;
     std::string error_;
     std::vector<std::string> requestMessages_;

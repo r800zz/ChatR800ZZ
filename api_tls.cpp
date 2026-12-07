@@ -15,6 +15,7 @@
 #include <ctime>
 #include <fstream>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
@@ -177,6 +178,7 @@ struct TlsCredentials::State {
     Key key;
     Certificate certificate;
     mbedtls_ssl_config config{};
+    mutable std::mutex handshakeMutex;
     State() { mbedtls_ssl_config_init(&config); }
     ~State() { mbedtls_ssl_config_free(&config); }
 };
@@ -233,6 +235,8 @@ int TlsConnection::writeSocket(void* context, const unsigned char* data, size_t 
 }
 
 bool TlsConnection::handshake(const TlsCredentials& credentials) {
+    // The TLS 1.2 handshakes share the certificate's signing key.
+    std::lock_guard lock(credentials.state_->handshakeMutex);
     check(mbedtls_ssl_setup(&context_, &credentials.state_->config), "Cannot initialize the HTTPS connection");
     mbedtls_ssl_set_bio(&context_, this, writeSocket, readSocket, nullptr);
     int rc;

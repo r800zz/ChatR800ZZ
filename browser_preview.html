@@ -1,0 +1,1427 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src blob:; worker-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ChatR800ZZ PC Browser Server</title>
+<style>
+  body { margin: 0; font: 13px system-ui, sans-serif; color: #e6edf3; background: #17212b; }
+  main { box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 2px;
+    height: 100vh; height: 100dvh; }
+  header, #toolbar, #inputs, form:not([hidden]) { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+  header { column-gap: 5px; }
+  h1 { font-size: 13px; margin: 0; }
+  #status { margin: 0; font-size: .85rem; }
+  #status:empty { display: none; }
+  form { min-width: 0; flex: 1 1 17rem; }
+  button, input { box-sizing: border-box; min-height: 21px; font: inherit; line-height: 15px; padding: 0 5px; }
+  button[aria-pressed="true"] { background: #36699a; color: white; }
+  .history-button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; }
+  .history-button::before {
+    content: '';
+    width: 16px; height: 16px;
+    background-color: currentColor;
+    forced-color-adjust: none;
+    clip-path: polygon(12.5% 50%, 43.75% 18.75%, 50% 25%, 31.25% 43.75%, 87.5% 43.75%,
+      87.5% 56.25%, 31.25% 56.25%, 50% 75%, 43.75% 81.25%);
+  }
+  #historyForward::before { transform: scaleX(-1); }
+  input { width: 0; min-width: 5em; flex: 1 1 5em; }
+  #windowViewControls:not([hidden]) { display: flex; align-items: center; gap: 8px; padding-inline: 4px; }
+  #windowZoomValue { min-width: 4ch; text-align: end; }
+  input.view-range { min-width: 0; height: 28px; margin: 0; padding: 0; }
+  #viewArea { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; flex: 1 1 0; min-height: 0; }
+  #preview { display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; background: #0d141b; }
+  #preview.window-gestures { touch-action: none; }
+  #windowPanX { grid-area: 2 / 1; width: 100%; }
+  #verticalPan { grid-area: 1 / 2; position: relative; width: 28px; overflow: hidden; }
+  #windowPanY { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%) rotate(90deg); }
+  #screen:not([hidden]) { display: block; touch-action: none; }
+</style>
+<main>
+  <header>
+    <h1>ChatR800ZZ PC Browser Server</h1>
+    <div id="toolbar">
+      <button id="sound" type="button" hidden>Sound on</button>
+      <button id="rightClick" type="button" aria-pressed="false" hidden>Right click</button>
+      <button id="scrollUp" type="button" hidden>Scroll up</button>
+      <button id="scrollDown" type="button" hidden>Scroll down</button>
+      <button id="vr" hidden>Enter VR</button>
+      <button id="ar" hidden>Enter AR</button>
+    </div>
+  </header>
+  <div id="inputs">
+    <form id="addressForm" hidden>
+      <button id="historyBack" class="history-button" type="button" aria-label="Back" title="Back"></button>
+      <button id="historyForward" class="history-button" type="button" aria-label="Forward" title="Forward"></button>
+      <label for="address">Website URL</label>
+      <input id="address" inputmode="url" enterkeyhint="go" type="text" maxlength="1024" autocomplete="off" spellcheck="false">
+      <button type="submit">Go</button>
+    </form>
+    <form id="typing" hidden>
+      <label for="text">Text to send</label>
+      <input id="text" type="text" maxlength="1000" enterkeyhint="send" autocomplete="off">
+      <button type="submit">Send</button>
+      <button id="backspace" type="button">Backspace</button>
+      <button id="enter" type="button">Enter</button>
+    </form>
+  </div>
+  <p id="status" role="status"></p>
+  <div id="windowViewControls" hidden>
+    <label for="windowZoom">Zoom</label>
+    <input class="view-range" id="windowZoom" type="range" min="100" max="800" value="100" disabled>
+    <output id="windowZoomValue" for="windowZoom">100%</output>
+  </div>
+  <div id="viewArea">
+    <div id="preview"><img id="screen" alt="Windows browser view" draggable="false" hidden></div>
+    <input class="view-range" id="windowPanX" type="range" min="-1000" max="1000" value="0"
+        aria-label="Scroll view left or right" disabled hidden>
+    <div id="verticalPan" hidden>
+      <input class="view-range" id="windowPanY" type="range" min="-1000" max="1000" value="0"
+          aria-label="Scroll view up or down" aria-orientation="vertical" disabled>
+    </div>
+  </div>
+</main>
+<script>/* preview-frame-stream */</script>
+<script>/* preview-audio-player */</script>
+<script type="module">
+const status = document.querySelector('#status');
+const screen = document.querySelector('#screen');
+const preview = document.querySelector('#preview');
+const windowViewControls = document.querySelector('#windowViewControls');
+const zoomControl = document.querySelector('#windowZoom');
+const zoomValue = document.querySelector('#windowZoomValue');
+const panXControl = document.querySelector('#windowPanX');
+const panYControl = document.querySelector('#windowPanY');
+const verticalPan = document.querySelector('#verticalPan');
+const addressForm = document.querySelector('#addressForm');
+const addressInput = document.querySelector('#address');
+const typing = document.querySelector('#typing');
+const textInput = document.querySelector('#text');
+const sound = document.querySelector('#sound');
+const rightClickButton = document.querySelector('#rightClick');
+let flatRightClick = false;
+let rightClickAvailable = true;
+let authorization;
+let windowSource = false;
+let viewerToken;
+let image = null;
+let imageUrl = null;
+let fittedWidth = 0, fittedHeight = 0;
+let windowZoom = 1, windowPanX = 0, windowPanY = 0;
+let panLimitX = 0, panLimitY = 0;
+const maxWindowZoom = Number(zoomControl.max) / 100;
+const touchSlop = 8;
+const touchDragHold = 225;
+const windowTouches = new Map();
+let windowTouch = null, windowPinch = null;
+let flatConnection = null;
+let pendingFlat = null;
+let flatDecoding = false;
+let frameWorker = null;
+let lastXrFrame;
+let immersive = false;
+let flatSound = false;
+let soundPreference = null;
+const previewAudio = new PreviewAudio('audio', state => {
+  sound.textContent = flatSound && previewAudio.receiving ? 'Sound off' : 'Sound on';
+  sound.title = state === 'busy' ? 'Close unused viewer tabs to free an audio connection' :
+    state === 'waiting' ? 'Waiting for Windows browser audio' :
+    state === 'blocked' ? 'Select Sound on to start playback' :
+    state === 'unavailable' ? 'Audio playback is unavailable' : '';
+});
+
+sound.addEventListener('click', () => {
+  flatSound = !flatSound || !previewAudio.receiving;
+  soundPreference = flatSound;
+  if (flatSound) previewAudio.enable();
+  else previewAudio.disable();
+});
+
+function resumeRemoteAudio(event) {
+  if (event.target !== sound && viewerToken && !immersive && flatSound && !previewAudio.receiving)
+    previewAudio.enable();
+}
+window.addEventListener('pointerup', resumeRemoteAudio);
+window.addEventListener('keydown', resumeRemoteAudio);
+window.addEventListener('pagehide', () => {
+  stopFlatReceiver();
+  stopXrReceiver();
+  previewAudio.stopStream();
+});
+window.addEventListener('pageshow', event => {
+  if (!event.persisted || !viewerToken) return;
+  if (immersive) startXrReceiver();
+  else startFlatReceiver();
+  previewAudio.start();
+});
+
+function applyWindowView() {
+  if (!windowSource) return;
+  panLimitX = Math.max(0, (fittedWidth * windowZoom - preview.clientWidth) / 2);
+  panLimitY = Math.max(0, (fittedHeight * windowZoom - preview.clientHeight) / 2);
+  windowPanX = Math.max(-panLimitX, Math.min(panLimitX, windowPanX));
+  windowPanY = Math.max(-panLimitY, Math.min(panLimitY, windowPanY));
+  screen.style.transform = windowZoom > 1
+    ? 'translate(' + windowPanX + 'px, ' + windowPanY + 'px) scale(' + windowZoom + ')'
+    : '';
+  const percent = Math.round(windowZoom * 100);
+  zoomControl.value = percent;
+  zoomValue.value = percent + '%';
+  panXControl.value = panLimitX ? Math.round(-windowPanX / panLimitX * 1000) : 0;
+  panYControl.value = panLimitY ? Math.round(-windowPanY / panLimitY * 1000) : 0;
+  zoomControl.disabled = !image;
+  panXControl.disabled = !panLimitX;
+  panYControl.disabled = !panLimitY;
+}
+
+zoomControl.addEventListener('input', () => {
+  const zoom = zoomControl.valueAsNumber / 100;
+  const factor = zoom / windowZoom;
+  windowPanX *= factor;
+  windowPanY *= factor;
+  windowZoom = zoom;
+  applyWindowView();
+});
+panXControl.addEventListener('input', () => {
+  windowPanX = -panXControl.valueAsNumber / 1000 * panLimitX;
+  applyWindowView();
+});
+panYControl.addEventListener('input', () => {
+  windowPanY = -panYControl.valueAsNumber / 1000 * panLimitY;
+  applyWindowView();
+});
+
+function fitScreen() {
+  if (!image) return;
+  const scale = Math.min(preview.clientWidth / image.width, preview.clientHeight / image.height);
+  if (!(scale > 0)) return;
+  fittedWidth = Math.max(1, Math.floor(image.width * scale));
+  fittedHeight = Math.max(1, Math.floor(image.height * scale));
+  screen.style.width = fittedWidth + 'px';
+  screen.style.height = fittedHeight + 'px';
+  if (windowSource) panYControl.style.width = preview.clientHeight + 'px';
+  applyWindowView();
+}
+
+function updateImage(next) {
+  const first = !image;
+  const resized = first || image.width !== next.width || image.height !== next.height;
+  image?.close?.();
+  image = next;
+  if (resized) fitScreen();
+  if (first) scheduleResize();
+  if (status.textContent) status.textContent = '';
+}
+
+function controlsEnabled(enabled) {
+  for (const element of [typing, sound, rightClickButton, document.querySelector('#scrollUp'), document.querySelector('#scrollDown')])
+    element.hidden = !enabled;
+  addressForm.hidden = !enabled || windowSource;
+  for (const element of [windowViewControls, panXControl, verticalPan])
+    element.hidden = !enabled || !windowSource;
+}
+
+async function displayFlat(jpeg, signal) {
+  pendingFlat = { jpeg, signal };
+  if (flatDecoding) return;
+  flatDecoding = true;
+  try {
+    while (pendingFlat) {
+      const frame = pendingFlat;
+      pendingFlat = null;
+      if (frame.signal.aborted) continue;
+      const url = URL.createObjectURL(new Blob([frame.jpeg], { type: 'image/jpeg' }));
+      const decoded = new Image();
+      decoded.src = url;
+      try { await decoded.decode(); }
+      catch { URL.revokeObjectURL(url); continue; }
+      if (frame.signal.aborted) { URL.revokeObjectURL(url); continue; }
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+      imageUrl = url;
+      updateImage(decoded);
+      if (!immersive) {
+        screen.src = url;
+        screen.hidden = false;
+      }
+    }
+  } finally {
+    flatDecoding = false;
+  }
+}
+
+function stopFlatReceiver() {
+  flatConnection?.abort();
+  flatConnection = null;
+}
+
+function stopXrReceiver() {
+  clearTimeout(lastXrFrame);
+  frameWorker?.terminate();
+  frameWorker = null;
+}
+
+function resetViewer() {
+  stopXrReceiver();
+  stopFlatReceiver();
+  resetWindowView();
+  authorization = null;
+  viewerToken = null;
+  previewAudio.setToken(null);
+  controlsEnabled(false);
+  document.querySelector('#vr').hidden = document.querySelector('#ar').hidden = true;
+  screen.hidden = true;
+  screen.removeAttribute('src');
+  if (imageUrl) URL.revokeObjectURL(imageUrl);
+  imageUrl = null;
+  image?.close?.();
+  image = null;
+  lastResize = '';
+  requestViewer();
+}
+
+async function receiveFlat(token, signal) {
+  while (!signal.aborted) {
+    let retryDelay = 500;
+    try {
+      const response = await fetch('stream', {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+        signal
+      });
+      if (response.status === 401) {
+        if (!signal.aborted) resetViewer();
+        return;
+      }
+      if (response.ok && response.body) {
+        await readPreviewFrames(response.body, jpeg => displayFlat(jpeg, signal));
+        if (!signal.aborted) status.textContent = 'Waiting for the Windows browser to reconnect…';
+      } else if (!signal.aborted && response.status === 429) {
+        status.textContent = '3 viewer connections are open. Close an unused viewer tab to continue.';
+        retryDelay = 2500;
+      } else if (!signal.aborted) {
+        status.textContent = response.status === 503 ? 'Start PC Browser Server or PC Window Server in ChatR800ZZ.' :
+          'Windows browser unavailable (HTTP ' + response.status + ').';
+      }
+    } catch {
+      if (!signal.aborted) status.textContent = 'Waiting for the Windows browser to reconnect…';
+    }
+    if (!signal.aborted) await new Promise(resolve => setTimeout(resolve, retryDelay));
+  }
+}
+
+function startFlatReceiver() {
+  if (!viewerToken || flatConnection) return;
+  flatConnection = new AbortController();
+  receiveFlat(viewerToken, flatConnection.signal);
+}
+
+function startXrReceiver() {
+  if (!viewerToken) return;
+  stopXrReceiver();
+  stopFlatReceiver();
+  let worker;
+  try { worker = new Worker('frames.js'); }
+  catch { startFlatReceiver(); return; }
+  frameWorker = worker;
+  function fallback() {
+    if (frameWorker !== worker) return;
+    stopXrReceiver();
+    startFlatReceiver();
+  }
+  lastXrFrame = setTimeout(fallback, 3000);
+  worker.onmessage = ({ data }) => {
+    if (data.bitmap) {
+      if (frameWorker !== worker || !immersive) { data.bitmap.close(); return; }
+      clearTimeout(lastXrFrame);
+      lastXrFrame = setTimeout(fallback, 3000);
+      updateImage(data.bitmap);
+      worker.postMessage({ ack: true });
+    } else if (data.unauthorized) {
+      resetViewer();
+    } else if (data.status) {
+      status.textContent = data.status;
+    }
+  };
+  worker.onerror = fallback;
+  worker.postMessage({ token: viewerToken });
+}
+
+async function sendCommand(command) {
+  const history = command.type === 'back' || command.type === 'forward';
+  if (!authorization || (!image && !history)) return false;
+  try {
+    const response = await fetch('input', {
+      method: 'POST',
+      headers: { ...authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify(command)
+    });
+    if (command.type === 'rightClick' && response.status === 409) setRightClickAvailable(false);
+    if (!response.ok) status.textContent = 'Browser input unavailable (HTTP ' + response.status + ').';
+    return response.ok;
+  } catch {
+    status.textContent = 'Windows browser connection interrupted.';
+    return false;
+  }
+}
+
+function input(type, point, delta) {
+  if (point) return sendCommand({ type, ...point, delta });
+}
+
+const navigationKeys = new Map([
+  ['Esc', 'Escape'], ['Del', 'Delete'], ['←', 'ArrowLeft'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ['→', 'ArrowRight']
+]);
+const forwardedNavigationKeys = new Set(navigationKeys.values());
+
+function forwardNavigationKey(event) {
+  if (!image || event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
+      !forwardedNavigationKeys.has(event.key)) return;
+  const target = event.target;
+  if (target instanceof HTMLElement &&
+      (target.isContentEditable || target.closest('input, textarea, select'))) return;
+  event.preventDefault();
+  sendKey({ type: 'key', key: event.key });
+}
+window.addEventListener('keydown', forwardNavigationKey);
+
+let keyTail = Promise.resolve();
+function sendKey(command) {
+  keyTail = keyTail.then(() => sendCommand(command));
+  return keyTail;
+}
+document.querySelector('#historyBack').addEventListener('click', () => sendKey({ type: 'back' }));
+document.querySelector('#historyForward').addEventListener('click', () => sendKey({ type: 'forward' }));
+
+let pendingHover = null;
+let sentHover = null;
+let hoverQueued = false;
+function samePoint(a, b) {
+  return a && b && a.x === b.x && a.y === b.y;
+}
+
+function sourcePixel(point) {
+  const width = Math.max(1, image.width - 1);
+  const height = Math.max(1, image.height - 1);
+  return { x: Math.round(point.x * width) / width, y: Math.round(point.y * height) / height };
+}
+
+function queueHover(point) {
+  if (!image) return;
+  pendingHover = point ? { type: 'hover', ...sourcePixel(point) } : { type: 'leave' };
+  if (hoverQueued) return;
+  hoverQueued = true;
+  setTimeout(flushHover, 35);
+}
+
+function flushHover() {
+  keyTail = keyTail.then(async () => {
+    const command = pendingHover;
+    pendingHover = null;
+    if (!command || command.type === 'hover' && samePoint(command, sentHover) ||
+        command.type === 'leave' && !sentHover) return;
+    if (await sendCommand(command)) sentHover = command.type === 'hover' ? command : null;
+  });
+  keyTail.finally(() => {
+    if (pendingHover) setTimeout(flushHover, 35);
+    else hoverQueued = false;
+  });
+}
+
+addressForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const url = addressInput.value.trim();
+  if (url) sendKey({ type: 'navigate', url });
+});
+
+typing.addEventListener('submit', async event => {
+  event.preventDefault();
+  const submit = typing.querySelector('[type="submit"]');
+  const text = textInput.value;
+  if (!text || submit.disabled) return;
+  submit.disabled = true;
+  try {
+    if (await sendKey({ type: 'text', text }) && textInput.value === text) textInput.value = '';
+  } finally {
+    submit.disabled = false;
+  }
+});
+for (const [id, key] of [['backspace', 'Backspace'], ['enter', 'Enter']]) {
+  document.querySelector('#' + id).addEventListener('click', () => sendKey({ type: 'key', key }));
+}
+
+function imagePoint(event, rect = screen.getBoundingClientRect()) {
+  const unit = value => Math.max(0, Math.min(1, value));
+  return { x: unit((event.clientX - rect.left) / rect.width), y: unit((event.clientY - rect.top) / rect.height) };
+}
+
+function setRightClickAvailable(available) {
+  rightClickAvailable = available;
+  rightClickButton.disabled = !available;
+  rightClickButton.title = available ? '' : 'The shared app menu could not be displayed';
+  if (!available) setFlatRightClick(false);
+}
+
+function setFlatRightClick(armed) {
+  flatRightClick = armed && rightClickAvailable;
+  rightClickButton.setAttribute('aria-pressed', String(flatRightClick));
+}
+rightClickButton.addEventListener('click', () => setFlatRightClick(!flatRightClick));
+
+let drag = null;
+let lastPointer = -Infinity;
+screen.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || drag || !image) return;
+  pendingHover = null;
+  sentHover = null;
+  const point = sourcePixel(imagePoint(event));
+  if (flatRightClick) {
+    setFlatRightClick(false);
+    lastPointer = performance.now();
+    sendKey({ type: 'rightClick', ...point });
+    return;
+  }
+  screen.setPointerCapture(event.pointerId);
+  const scrollbar = !windowSource && point.x >= 1 - Math.min(0.08, 24 / image.width);
+  drag = { id: event.pointerId, point, sentPoint: point, scrollbar, sentY: point.y, scrolled: false, lastMove: performance.now() };
+  lastPointer = performance.now();
+  if (!scrollbar) sendKey({ type: 'down', ...point });
+});
+function scrollDrag(point) {
+  const delta = point.y - drag.sentY;
+  if (Math.abs(delta) < (drag.scrolled ? 0.001 : 0.012)) return;
+  drag.scrolled = true;
+  drag.sentY = point.y;
+  sendKey({ type: 'scrollbar', delta });
+}
+let flatHoverInside = false;
+function leaveFlatImage() {
+  if (!flatHoverInside) return;
+  flatHoverInside = false;
+  queueHover(null);
+}
+
+function hoverFlat(event) {
+  if (immersive || drag || windowTouches.size || windowSource && event.pointerType === 'touch' ||
+      event.buttons > 0 || !image || screen.hidden) return;
+  const { clientX: x, clientY: y } = event;
+  const contains = rect => x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+  const rect = screen.getBoundingClientRect();
+  if (!contains(rect) || !contains(preview.getBoundingClientRect())) {
+    leaveFlatImage();
+    return;
+  }
+  flatHoverInside = true;
+  queueHover(imagePoint(event, rect));
+}
+
+for (const type of ['pointerover', 'pointermove', 'mouseover', 'mousemove'])
+  preview.addEventListener(type, hoverFlat, { capture: true, passive: true });
+for (const type of ['pointerleave', 'mouseleave'])
+  preview.addEventListener(type, () => {
+    if (!immersive && !drag) leaveFlatImage();
+  });
+
+function sendDragMove(drag, point) {
+  if (samePoint(point, drag.sentPoint)) return;
+  drag.sentPoint = point;
+  sendKey({ type: 'move', ...point });
+}
+
+function moveFlatDrag(event) {
+  if (drag?.id !== event.pointerId || !image) return;
+  drag.point = sourcePixel(imagePoint(event));
+  if (performance.now() - drag.lastMove < 40) return;
+  drag.lastMove = performance.now();
+  if (drag.scrollbar) scrollDrag(drag.point);
+  else sendDragMove(drag, drag.point);
+}
+screen.addEventListener('pointermove', moveFlatDrag);
+function finishDrag(event) {
+  if (drag?.id !== event.pointerId) return;
+  const point = event.type === 'pointerup' && image ? sourcePixel(imagePoint(event)) : drag.point;
+  if (drag.scrollbar) {
+    scrollDrag(point);
+    if (!drag.scrolled && event.type === 'pointerup') sendKey({ type: 'click', ...point });
+  } else {
+    if (event.type === 'pointerup') sendDragMove(drag, point);
+    sendKey({ type: 'up', ...point });
+  }
+  drag = null;
+  lastPointer = performance.now();
+}
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  screen.addEventListener(name, finishDrag);
+
+function resetWindowView() {
+  if (drag && windowTouches.has(drag.id)) drag = null;
+  windowTouches.clear();
+  windowTouch = windowPinch = null;
+  windowZoom = 1;
+  windowPanX = windowPanY = 0;
+  screen.style.transform = '';
+  zoomControl.value = 100;
+  zoomValue.value = '100%';
+  zoomControl.disabled = panXControl.disabled = panYControl.disabled = true;
+}
+
+function windowPinchPosition() {
+  const [first, second] = windowTouches.values();
+  return {
+    x: (first.clientX + second.clientX) / 2,
+    y: (first.clientY + second.clientY) / 2,
+    distance: Math.max(1, Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY))
+  };
+}
+
+function moveWindowPinch() {
+  const next = windowPinchPosition();
+  const zoom = Math.max(1, Math.min(maxWindowZoom, windowZoom * next.distance / windowPinch.distance));
+  const factor = zoom / windowZoom;
+  const rect = preview.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  windowPanX = next.x - centerX - (windowPinch.x - centerX - windowPanX) * factor;
+  windowPanY = next.y - centerY - (windowPinch.y - centerY - windowPanY) * factor;
+  windowZoom = zoom;
+  windowPinch = next;
+  applyWindowView();
+}
+
+preview.addEventListener('pointerdown', event => {
+  if (!windowSource || immersive || !image || screen.hidden || event.pointerType !== 'touch') return;
+  event.stopPropagation();
+  lastPointer = performance.now();
+  pendingHover = sentHover = null;
+  preview.setPointerCapture(event.pointerId);
+  windowTouches.set(event.pointerId, event);
+  if (windowTouches.size === 1 && !drag) {
+    windowTouch = { id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now(),
+      point: event.target === screen ? sourcePixel(imagePoint(event)) : null, pan: false };
+  } else if (windowTouches.size === 2) {
+    // Navigation stays local when a second finger joins a touch.
+    windowTouch = null;
+    if (drag && windowTouches.has(drag.id))
+      finishDrag({ pointerId: drag.id, type: 'pointercancel' });
+    windowPinch = windowPinchPosition();
+  }
+}, true);
+
+preview.addEventListener('pointermove', event => {
+  if (!windowTouches.has(event.pointerId) || !image) return;
+  event.stopPropagation();
+  windowTouches.set(event.pointerId, event);
+  if (windowPinch) {
+    moveWindowPinch();
+    return;
+  }
+  const id = event.pointerId;
+  if (windowTouch?.id === id) {
+    const dx = event.clientX - windowTouch.x, dy = event.clientY - windowTouch.y;
+    if (windowTouch.pan || Math.hypot(dx, dy) >= touchSlop) {
+      if (!windowTouch.pan && windowTouch.point && !flatRightClick &&
+          performance.now() - windowTouch.time >= touchDragHold) {
+        const point = windowTouch.point;
+        windowTouch = null;
+        drag = { id, point, sentPoint: point, scrollbar: false, lastMove: -Infinity };
+        sendKey({ type: 'down', ...point });
+      } else {
+        windowTouch.pan = true;
+        windowTouch.x = event.clientX;
+        windowTouch.y = event.clientY;
+        windowPanX += dx;
+        windowPanY += dy;
+        applyWindowView();
+      }
+    }
+  }
+  moveFlatDrag(event);
+}, true);
+
+function finishWindowTouch(event) {
+  if (!windowTouches.has(event.pointerId) ||
+      event.type === 'lostpointercapture' && event.target !== preview) return;
+  event.stopPropagation();
+  windowTouches.delete(event.pointerId);
+  if (windowPinch) windowPinch = windowTouches.size >= 2 ? windowPinchPosition() : null;
+  if (drag?.id === event.pointerId) finishDrag(event);
+  if (windowTouch?.id === event.pointerId) {
+    if (event.type === 'pointerup' && image && windowTouch.point && !windowTouch.pan &&
+        Math.hypot(event.clientX - windowTouch.x, event.clientY - windowTouch.y) < touchSlop) {
+      const type = flatRightClick ? 'rightClick' : 'click';
+      setFlatRightClick(false);
+      sendKey({ type, ...sourcePixel(imagePoint(event)) });
+    }
+    windowTouch = null;
+  }
+  lastPointer = performance.now();
+}
+
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  preview.addEventListener(name, finishWindowTouch, true);
+
+preview.addEventListener('contextmenu', event => {
+  if (!windowTouches.size) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+
+screen.addEventListener('contextmenu', event => {
+  event.preventDefault();
+  if (!image || immersive || !rightClickAvailable) return;
+  if (drag) finishDrag({ pointerId: drag.id, type: 'pointercancel' });
+  setFlatRightClick(false);
+  lastPointer = performance.now();
+  pendingHover = null;
+  sentHover = null;
+  sendKey({ type: 'rightClick', ...sourcePixel(imagePoint(event)) });
+});
+screen.addEventListener('click', event => {
+  if (performance.now() - lastPointer > 450) input('click', imagePoint(event));
+});
+screen.addEventListener('wheel', event => {
+  event.preventDefault();
+  const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 200 : 1;
+  input('wheel', imagePoint(event), Math.max(-1000, Math.min(1000, event.deltaY * units)));
+}, { passive: false });
+for (const [id, delta] of [['scrollUp', -450], ['scrollDown', 450]])
+  document.querySelector('#' + id).addEventListener('click', () => input('wheel', { x: 0.5, y: 0.5 }, delta));
+
+let resizeTimer;
+let lastResize = '';
+function scheduleResize() {
+  fitScreen();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(async () => {
+    if (windowSource || !image || !authorization || immersive || !preview.clientWidth || !preview.clientHeight) return;
+    const width = Math.max(320, Math.min(4096, preview.clientWidth));
+    const height = Math.max(200, Math.min(2160, preview.clientHeight));
+    const size = width + 'x' + height;
+    if (lastResize === size) return;
+    lastResize = size;
+    if (!await sendCommand({ type: 'resize', width, height }) && lastResize === size) lastResize = '';
+  }, 180);
+}
+new ResizeObserver(scheduleResize).observe(preview);
+
+function connect(token, samePc, source, rightClick) {
+  setRightClickAvailable(rightClick !== false);
+  flatHoverInside = false;
+  pendingHover = null;
+  sentHover = null;
+  windowSource = source === 'window';
+  preview.classList.toggle('window-gestures', windowSource);
+  document.title = windowSource ? 'ChatR800ZZ PC Window Server' : 'ChatR800ZZ PC Browser Server';
+  document.querySelector('h1').textContent = document.title;
+  screen.alt = windowSource ? 'Selected Windows app' : 'Windows browser view';
+  viewerToken = token;
+  authorization = { Authorization: 'Bearer ' + token };
+  flatSound = soundPreference ?? (samePc === false);
+  previewAudio.setToken(token);
+  if (!immersive && flatSound) previewAudio.enable();
+  controlsEnabled(true);
+  status.textContent = 'Waiting for the Windows browser…';
+  for (const [button, supported] of xrButtons) {
+    supported.then(enabled => { button.hidden = !authorization || !enabled; });
+  }
+  if (immersive) startXrReceiver();
+  else startFlatReceiver();
+}
+
+async function requestViewer() {
+  try {
+    const response = await fetch('connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    if (response.status === 200) {
+      const { token, samePc, source, rightClick } = await response.json();
+      connect(token, samePc, source, rightClick);
+      return;
+    } else if (response.status === 503) {
+      status.textContent = 'Start PC Browser Server or PC Window Server in ChatR800ZZ.';
+    } else {
+      status.textContent = 'Could not connect (HTTP ' + response.status + ').';
+    }
+  } catch {
+    status.textContent = 'Cannot reach the Windows browser.';
+  }
+  setTimeout(requestViewer, 1000);
+}
+
+const defaultPanel = {
+  center: [0, 0, -1.65], right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1], width: 1.8, height: null
+};
+function isViewerRay(ray) {
+  return Boolean(ray?.point || ray?.handle || ray?.key);
+}
+
+const viewerInput = (() => {
+  let session = null;
+  let hitTest = null;
+  let hovered = new WeakSet();
+  let presses = new WeakMap();
+  let events = new WeakMap();
+
+  function ownsTrigger(event) {
+    if (event.target !== session || !event.inputSource) return false;
+    if (events.has(event)) return events.get(event);
+    const source = event.inputSource;
+    const starting = event.type === 'selectstart';
+    const ending = event.type === 'selectend';
+    const owned = !starting && presses.has(source) ? presses.get(source) :
+      Boolean(hitTest?.(event.frame, source));
+    if (starting) presses.set(source, owned);
+    if (ending) presses.delete(source);
+    events.set(event, owned);
+    return owned;
+  }
+
+  globalThis.ChatR800ZZInput = Object.freeze({
+    isHovering: inputSource => hovered.has(inputSource),
+    isTriggerCaptured: inputSource => presses.get(inputSource) === true,
+    ownsTrigger
+  });
+
+  return {
+    start(nextSession, testRay) {
+      session = nextSession;
+      hitTest = testRay;
+      hovered = new WeakSet();
+      presses = new WeakMap();
+      events = new WeakMap();
+      session.addEventListener('end', () => {
+        if (session !== nextSession) return;
+        session = hitTest = null;
+        hovered = new WeakSet();
+        presses = new WeakMap();
+        events = new WeakMap();
+      }, { once: true });
+      session.addEventListener('inputsourceschange', event => {
+        if (session !== nextSession) return;
+        for (const source of event.removed) {
+          hovered.delete(source);
+          presses.delete(source);
+        }
+      });
+    },
+    beginFrame() { hovered = new WeakSet(); },
+    update(source, ray) {
+      if (isViewerRay(ray)) hovered.add(source);
+    },
+    ownsTrigger
+  };
+})();
+
+const panel = { ...defaultPanel };
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const subtract = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const scale = (v, n) => [v[0] * n, v[1] * n, v[2] * n];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const magnitude = v => Math.hypot(...v);
+
+function unit(v) {
+  const length = magnitude(v);
+  return length > 0.00001 ? scale(v, 1 / length) : null;
+}
+
+function faceViewer(eye) {
+  const normal = unit(subtract(eye, panel.center));
+  if (!normal) return;
+  const right = unit(cross([0, 1, 0], normal)) ||
+    unit(subtract(panel.right, scale(normal, dot(normal, panel.right))));
+  if (!right) return;
+  panel.right = right;
+  panel.up = cross(normal, right);
+  panel.normal = normal;
+}
+
+function panelPoint(x, y) {
+  return add(panel.center, add(scale(panel.right, x), scale(panel.up, y)));
+}
+
+function panelHeight() {
+  return panel.height ?? (image ? panel.width * image.height / image.width : 1.05);
+}
+
+function panelBounds() {
+  const height = panelHeight();
+  return { left: -panel.width / 2, right: panel.width / 2, bottom: -height / 2, top: height / 2 };
+}
+
+function handleBounds(bounds) {
+  const split = windowSource ? bounds.right : bounds.left + (bounds.right - bounds.left) * 0.25;
+  return {
+    move: { left: bounds.left, right: split, bottom: bounds.top + 0.004, top: bounds.top + 0.054 },
+    address: windowSource ? null : { left: split + 0.018, right: bounds.right,
+      bottom: bounds.top + 0.004, top: bounds.top + 0.054 },
+    resize: { left: bounds.right + 0.02, right: bounds.right + 0.27,
+      bottom: bounds.bottom, top: bounds.bottom + 0.055 }
+  };
+}
+
+function keyboardLayout(keyboard, bounds) {
+  const top = bounds.bottom - 0.004;
+  return { left: bounds.left, right: bounds.right, top,
+    bottom: top - (keyboard.open ? (keyboard.addressMode ? 0.36 : 0.30) : 0.050) };
+}
+
+function drawKeyboard(keyboard) {
+  if (!rightClickAvailable) keyboard.rightClick = false;
+  const letters = row => Array.from(keyboard.shift ? row.toUpperCase() : row);
+  keyboard.rows = keyboard.open ? [
+    keyboard.addressMode ? ['Type on page', 'Clear URL', 'Go'] : windowSource ? ['Hide keyboard', 'Right click'] : ['Hide keyboard', 'Website URL', 'Right click'],
+    Array.from(keyboard.shift ? '!@#$%^&*()' : '1234567890'),
+    letters('qwertyuiop'), letters('asdfghjkl'),
+    ['Shift', ...letters('zxcvbnm'), '.', '-', '/', ':', '?', '='],
+    ['Space', 'Backspace', 'Enter', ...navigationKeys.keys()]
+  ] : [['Keyboard', ...navigationKeys.keys(), 'Right click']];
+  if (!rightClickAvailable) keyboard.rows[0] = keyboard.rows[0].filter(key => key !== 'Right click');
+  if (keyboard.addressMode) keyboard.rows.splice(1, 0, ['Address display']);
+  const canvas = keyboard.canvas;
+  canvas.width = 1024;
+  canvas.height = keyboard.open ? (keyboard.addressMode ? 324 : 276) : 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#192532';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.font = keyboard.open ? '28px sans-serif' : '38px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const rowHeight = canvas.height / keyboard.rows.length;
+  keyboard.rows.forEach((row, y) => {
+    const width = canvas.width / row.length;
+    row.forEach((key, x) => {
+      ctx.fillStyle = (key === 'Shift' && keyboard.shift || key === 'Right click' && keyboard.rightClick) ? '#36699a' : '#34465a';
+      ctx.fillRect(x * width + 3, y * rowHeight + 3, width - 6, rowHeight - 6);
+      ctx.fillStyle = '#fff';
+      const value = keyboard.url.length > 62 ? '…' + keyboard.url.slice(-61) : keyboard.url;
+      const label = key === 'Address display' ? (value || 'Enter a website URL') :
+        key === 'Right click' && keyboard.rightClick ? 'Right click: on' : key;
+      ctx.fillText(label, (x + 0.5) * width, (y + 0.5) * rowHeight, width - 10);
+    });
+  });
+  keyboard.dirty = true;
+}
+
+function selectKey(keyboard, key) {
+  if (navigationKeys.has(key)) {
+    sendKey({ type: 'key', key: navigationKeys.get(key) });
+  } else if (key === 'Right click') {
+    keyboard.rightClick = rightClickAvailable && !keyboard.rightClick;
+    drawKeyboard(keyboard);
+  } else if (key === 'Keyboard' || key === 'Hide keyboard') {
+    keyboard.open = !keyboard.open;
+    drawKeyboard(keyboard);
+  } else if (key === 'Website URL' || key === 'Type on page') {
+    keyboard.addressMode = key === 'Website URL';
+    drawKeyboard(keyboard);
+  } else if (key === 'Shift') {
+    keyboard.shift = !keyboard.shift;
+    drawKeyboard(keyboard);
+  } else if (keyboard.addressMode) {
+    if (key === 'Go' || key === 'Enter') {
+      const url = keyboard.url.trim();
+      if (!url) return;
+      addressInput.value = url;
+      sendKey({ type: 'navigate', url });
+      keyboard.addressMode = false;
+      keyboard.open = false;
+    } else if (key === 'Clear URL') {
+      keyboard.url = '';
+    } else if (key === 'Backspace') {
+      keyboard.url = keyboard.url.slice(0, -1);
+    } else if (key !== 'Address display' && keyboard.url.length < 1024) {
+      keyboard.url += key === 'Space' ? ' ' : key;
+    }
+    drawKeyboard(keyboard);
+  } else if (key === 'Enter' || key === 'Backspace') {
+    sendKey({ type: 'key', key });
+  } else {
+    sendKey({ type: 'text', text: key === 'Space' ? ' ' : key });
+  }
+}
+
+function intersectPanel(origin, direction) {
+  const denominator = dot(direction, panel.normal);
+  if (Math.abs(denominator) < 0.001) return null;
+  const distance = dot(subtract(panel.center, origin), panel.normal) / denominator;
+  if (distance <= 0 || distance > 12) return null;
+  const world = add(origin, scale(direction, distance));
+  const offset = subtract(world, panel.center);
+  return { world, x: dot(offset, panel.right), y: dot(offset, panel.up) };
+}
+
+function rayFrom(frame, source, space, keyboard) {
+  const pose = frame.getPose(source.targetRaySpace, space);
+  if (!pose) return null;
+  const m = pose.transform.matrix;
+  const origin = [m[12], m[13], m[14]];
+  const direction = [-m[8], -m[9], -m[10]];
+  const hit = intersectPanel(origin, direction);
+  if (!hit) return { origin, direction };
+  const ray = { origin, direction, hit: hit.world };
+  const bounds = panelBounds();
+  const handles = handleBounds(bounds);
+  const inside = area => hit.x >= area.left && hit.x < area.right &&
+    hit.y <= area.top && hit.y > area.bottom;
+  for (const name of ['move', 'address', 'resize']) {
+    if (handles[name] && inside(handles[name])) return { ...ray, handle: name };
+  }
+  const x = (hit.x - bounds.left) / panel.width;
+  const keys = keyboardLayout(keyboard, bounds);
+  if (inside(keys)) {
+    const row = keyboard.rows[Math.floor((keys.top - hit.y) / (keys.top - keys.bottom) * keyboard.rows.length)];
+    return { ...ray, key: row[Math.floor(x * row.length)] };
+  }
+  if (inside(bounds)) return { ...ray, point: { x, y: (bounds.top - hit.y) / panelHeight() } };
+  return { origin, direction };
+}
+
+function orbitTarget(ray, eye, radius) {
+  const offset = subtract(ray.origin, eye);
+  const along = dot(offset, ray.direction);
+  const discriminant = along * along - dot(offset, offset) + radius * radius;
+  if (discriminant < 0) return null;
+  const distance = -along + Math.sqrt(discriminant);
+  return distance > 0 ? unit(add(offset, scale(ray.direction, distance))) : null;
+}
+
+function rotateFromTo(v, from, to) {
+  const cosine = clamp(dot(from, to), -1, 1);
+  if (cosine < -0.99999) {
+    const axis = unit(cross(from, [0, 1, 0])) || unit(cross(from, [1, 0, 0]));
+    return subtract(scale(axis, 2 * dot(axis, v)), v);
+  }
+  const axis = cross(from, to);
+  const first = cross(axis, v);
+  return add(v, add(first, scale(cross(axis, first), 1 / (1 + cosine))));
+}
+
+function beginPanelDrag(ray, source, time, eye) {
+  if (!ray?.hit) return null;
+  if (ray.handle === 'move') {
+    const radial = subtract(panel.center, eye);
+    const grabbed = subtract(ray.hit, eye);
+    const radius = magnitude(radial);
+    const centerDirection = unit(radial);
+    const grabbedDirection = unit(grabbed);
+    if (!centerDirection || !grabbedDirection) return null;
+    return { type: 'move', source, eye: [...eye], radius, centerDirection, grabbedDirection,
+      grabDepth: magnitude(grabbed) - radius, time };
+  }
+  if (ray.handle === 'resize') {
+    const bounds = panelBounds();
+    const fromGrab = subtract(ray.hit, panel.center);
+    return { type: 'resize', source, center: panel.center, anchor: panelPoint(bounds.left, bounds.top),
+      right: panel.right, up: panel.up, left: bounds.left, top: bounds.top, startWidth: panel.width,
+      startHeight: panelHeight(), offsetX: bounds.right - dot(fromGrab, panel.right),
+      offsetY: bounds.bottom - dot(fromGrab, panel.up),
+      pixelsPerMetre: image ? image.width / panel.width : 640 };
+  }
+  if (windowSource && ray.point && image) {
+    const point = sourcePixel(ray.point);
+    sendKey({ type: 'down', ...point });
+    return { type: 'appPointer', source, point, sentPoint: point, lastMove: time };
+  }
+  const scrollbarWidth = clamp(image ? 24 / image.width : 0.05, 0.045, 0.12);
+  if (ray.point?.x >= 1 - scrollbarWidth)
+    return { type: 'scrollbar', source, point: ray.point, lastY: panelHeight() * (0.5 - ray.point.y),
+      lastScroll: time, scrolled: false };
+  return null;
+}
+
+function updatePanelDrag(drag, ray, time, stickY = 0, releasing = false, eye) {
+  if (!ray) return;
+  if (drag.type === 'appPointer') {
+    if (image && ray.point && (releasing || time - drag.lastMove >= 40)) {
+      drag.point = sourcePixel(ray.point);
+      drag.lastMove = time;
+      sendDragMove(drag, drag.point);
+    }
+    return;
+  }
+  if (drag.type === 'move') {
+    const seconds = clamp((time - drag.time) / 1000, 0, 0.08);
+    drag.time = time;
+    if (Math.abs(stickY) > 0.25) drag.radius = clamp(drag.radius - stickY * seconds * 1.4, 0.7, 4.5);
+    const direction = orbitTarget(ray, drag.eye, drag.radius + drag.grabDepth);
+    if (!direction) return;
+    const orbital = rotateFromTo(drag.centerDirection, drag.grabbedDirection, direction);
+    panel.center = add(drag.eye, scale(orbital, drag.radius));
+    faceViewer(eye || drag.eye);
+    return;
+  }
+  const hit = intersectPanel(ray.origin, ray.direction);
+  if (!hit) return;
+  if (drag.type === 'resize') {
+    const offset = subtract(hit.world, drag.center);
+    panel.width = clamp(dot(offset, drag.right) + drag.offsetX - drag.left, 0.65, 3.4);
+    panel.height = clamp(drag.top - dot(offset, drag.up) - drag.offsetY, 0.38, 2.8);
+    panel.center = add(drag.anchor, add(scale(drag.right, panel.width / 2), scale(drag.up, -panel.height / 2)));
+  } else if (releasing || time - drag.lastScroll >= 40) {
+    const delta = clamp((drag.lastY - hit.y) / panelHeight(), -1, 1);
+    if (Math.abs(delta) < 0.008) return;
+    drag.lastY = hit.y;
+    drag.lastScroll = time;
+    drag.scrolled = true;
+    sendKey({ type: 'scrollbar', delta });
+  }
+}
+
+function finishPanelDrag(drag) {
+  if (drag.type === 'appPointer') sendKey({ type: 'up', ...drag.point });
+  if (windowSource) return;
+  if (drag.type === 'scrollbar' && drag.completed && !drag.scrolled) input('click', drag.point);
+  if (drag.type !== 'resize' ||
+      (Math.abs(panel.width - drag.startWidth) < 0.02 && Math.abs(panelHeight() - drag.startHeight) < 0.02))
+    return;
+  const density = Math.min(drag.pixelsPerMetre, 4096 / panel.width, 2160 / panelHeight());
+  const width = clamp(Math.round(panel.width * density), 320, 4096);
+  const height = clamp(Math.round(panelHeight() * density), 200, 2160);
+  lastResize = '';
+  sendKey({ type: 'resize', width, height });
+}
+
+function makeRenderer(gl) {
+  function shader(type, source) {
+    const result = gl.createShader(type);
+    gl.shaderSource(result, source);
+    gl.compileShader(result);
+    if (!gl.getShaderParameter(result, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(result));
+    return result;
+  }
+  const program = gl.createProgram();
+  gl.attachShader(program, shader(gl.VERTEX_SHADER, `
+    attribute vec3 position; attribute vec2 uv;
+    uniform mat4 projection, view;
+    varying vec2 texCoord;
+    void main() { gl_Position=projection*view*vec4(position,1.0); texCoord=uv; gl_PointSize=9.0; }
+  `));
+  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
+    precision mediump float;
+    uniform sampler2D screenTexture;
+    uniform vec4 color;
+    varying vec2 texCoord;
+    void main() { gl_FragColor=color.a>0.0 ? color : texture2D(screenTexture,texCoord); }
+  `));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const view = gl.getUniformLocation(program, 'view');
+  const projection = gl.getUniformLocation(program, 'projection');
+  const color = gl.getUniformLocation(program, 'color');
+  const position = gl.getAttribLocation(program, 'position');
+  const uv = gl.getAttribLocation(program, 'uv');
+  const geometry = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, geometry);
+  gl.enableVertexAttribArray(position);
+  gl.enableVertexAttribArray(uv);
+  gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 20, 0);
+  gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 20, 12);
+  function makeTexture() {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return texture;
+  }
+  const texture = makeTexture();
+  const keyboardTexture = makeTexture();
+
+  function controlTexture() {
+    return { texture: makeTexture(), canvas: document.createElement('canvas'), label: null };
+  }
+
+  function updateControlTexture(control, bounds, label, align = 'center') {
+    const aspect = (bounds.right - bounds.left) / (bounds.top - bounds.bottom);
+    const height = Math.min(64, Math.floor(2048 / aspect));
+    const width = Math.max(1, Math.round(aspect * height));
+    const { canvas, texture } = control;
+    if (canvas.width === width && canvas.height === height && control.label === label) return;
+    canvas.width = width;
+    canvas.height = height;
+    control.label = label;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = align === 'left' ? '#24384e' : '#315f89';
+    ctx.fillRect(0, 0, width, height);
+    ctx.font = Math.round(height * 0.61) + 'px sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    const inset = height * 0.28;
+    if (align === 'left' && ctx.measureText(label).width > width - 2 * inset) {
+      let tail = label.slice(-160);
+      while (tail && ctx.measureText('…' + tail).width > width - 2 * inset)
+        tail = tail.slice(1);
+      label = '…' + tail;
+    }
+    ctx.fillText(label, align === 'left' ? inset : width / 2, height / 2);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  }
+  const moveControl = controlTexture();
+  const resizeControl = controlTexture();
+  const addressControl = controlTexture();
+  let displayedRightClick;
+  const quad = new Float32Array(20);
+  const keys = new Float32Array(20);
+  const moveQuad = new Float32Array(20);
+  const addressQuad = new Float32Array(20);
+  const resizeQuad = new Float32Array(20);
+  const line = new Float32Array(10);
+  let uploadedImage = null;
+  let textureWidth = 0;
+  let textureHeight = 0;
+  function draw(vertices, mode, count, rgba) {
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    gl.uniform4fv(color, rgba);
+    gl.drawArrays(mode, 0, count);
+  }
+  function writeQuad(vertices, { left, right, top, bottom }) {
+    vertices.set([...panelPoint(left, top), 0, 0, ...panelPoint(left, bottom), 0, 1,
+      ...panelPoint(right, top), 1, 0, ...panelPoint(right, bottom), 1, 1]);
+  }
+  return function render(layer, pose, rays, isAr, keyboard) {
+    if (image && uploadedImage !== image) {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      if (textureWidth === image.width && textureHeight === image.height) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        textureWidth = image.width;
+        textureHeight = image.height;
+      }
+      uploadedImage = image;
+    }
+    if (displayedRightClick !== rightClickAvailable) {
+      displayedRightClick = rightClickAvailable;
+      drawKeyboard(keyboard);
+    }
+    if (keyboard.dirty) {
+      gl.bindTexture(gl.TEXTURE_2D, keyboardTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, keyboard.canvas);
+      keyboard.dirty = false;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    gl.clearColor(isAr ? 0 : 0.06, isAr ? 0 : 0.08, isAr ? 0 : 0.11, isAr ? 0 : 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const bounds = panelBounds();
+    const handles = handleBounds(bounds);
+    updateControlTexture(moveControl, handles.move, 'Move');
+    updateControlTexture(resizeControl, handles.resize, 'Resize');
+    if (handles.address)
+      updateControlTexture(addressControl, handles.address, keyboard?.url || 'Website URL', 'left');
+    writeQuad(quad, bounds);
+    writeQuad(keys, keyboardLayout(keyboard, bounds));
+    writeQuad(moveQuad, handles.move);
+    if (handles.address) writeQuad(addressQuad, handles.address);
+    writeQuad(resizeQuad, handles.resize);
+    for (const eye of pose.views) {
+      const viewport = layer.getViewport(eye);
+      gl.viewport(viewport.x, viewport.y, viewport.width, viewport.height);
+      gl.uniformMatrix4fv(view, false, eye.transform.inverse.matrix);
+      gl.uniformMatrix4fv(projection, false, eye.projectionMatrix);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      draw(quad, gl.TRIANGLE_STRIP, 4, image ? [0,0,0,0] : [0.15,0.19,0.23,1]);
+      gl.bindTexture(gl.TEXTURE_2D, keyboardTexture);
+      draw(keys, gl.TRIANGLE_STRIP, 4, [0,0,0,0]);
+      gl.bindTexture(gl.TEXTURE_2D, moveControl.texture);
+      draw(moveQuad, gl.TRIANGLE_STRIP, 4, [0,0,0,0]);
+      if (handles.address) {
+        gl.bindTexture(gl.TEXTURE_2D, addressControl.texture);
+        draw(addressQuad, gl.TRIANGLE_STRIP, 4, [0,0,0,0]);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, resizeControl.texture);
+      draw(resizeQuad, gl.TRIANGLE_STRIP, 4, [0,0,0,0]);
+      for (const ray of rays) {
+        const end = ray.hit || ray.origin.map((coordinate, axis) => coordinate + ray.direction[axis] * 2);
+        line.set([...end, 0, 0, ...ray.origin, 0, 0]);
+        draw(line, gl.LINES, 2, [0.35,1,0.65,1]);
+        if (ray.hit) draw(line, gl.POINTS, 1, [0.35,1,0.65,1]);
+      }
+    }
+  };
+}
+
+async function startXR(mode) {
+  let session;
+  previewAudio.enable();
+  try {
+    session = await navigator.xr.requestSession(mode);
+    Object.assign(panel, defaultPanel);
+    immersive = true;
+    flatHoverInside = false;
+    pendingHover = null;
+    sentHover = null;
+    startXrReceiver();
+    let panelDrag = null;
+    session.addEventListener('end', () => {
+      if (panelDrag) finishPanelDrag(panelDrag);
+      queueHover(null);
+      immersive = false;
+      stopXrReceiver();
+      startFlatReceiver();
+      scheduleResize();
+      if (!flatSound) previewAudio.disable();
+    }, { once: true });
+    const gl = document.createElement('canvas').getContext('webgl', {
+      xrCompatible: true, alpha: true, antialias: false
+    });
+    if (!gl) throw new Error('WebGL is unavailable');
+    await gl.makeXRCompatible();
+    const layer = new XRWebGLLayer(session, gl, { depth: false, alpha: true, antialias: false });
+    session.updateRenderState({ baseLayer: layer });
+    const localSpace = await session.requestReferenceSpace('local');
+    const render = makeRenderer(gl);
+    const keyboard = { open: false, shift: false, addressMode: false, rightClick: false, url: addressInput.value,
+      canvas: document.createElement('canvas') };
+    drawKeyboard(keyboard);
+    let space = null;
+    let eyePosition = null;
+    let lastScroll = 0;
+    let hoverSource = null;
+    let previousHover = null;
+    const consumedSelect = new WeakSet();
+
+    function handleRightClick(ray) {
+      if (!rightClickAvailable) return false;
+      if (ray?.key === 'Right click') {
+        selectKey(keyboard, ray.key);
+        return true;
+      }
+      if (!keyboard.rightClick || !ray?.point || !image) return false;
+      keyboard.rightClick = false;
+      drawKeyboard(keyboard);
+      pendingHover = null;
+      sentHover = null;
+      sendKey({ type: 'rightClick', ...sourcePixel(ray.point) });
+      return true;
+    }
+
+    viewerInput.start(session, (frame, source) => space && frame && isViewerRay(rayFrom(frame, source, space, keyboard)));
+    session.addEventListener('selectstart', event => {
+      const source = event.inputSource;
+      consumedSelect.delete(source);
+      if (!viewerInput.ownsTrigger(event) || !space || !eyePosition || panelDrag) return;
+      hoverSource = source;
+      previousHover = null;
+      pendingHover = null;
+      sentHover = null;
+      const ray = rayFrom(event.frame, source, space, keyboard);
+      if (handleRightClick(ray)) {
+        consumedSelect.add(source);
+        return;
+      }
+      panelDrag = beginPanelDrag(ray, source, performance.now(), eyePosition);
+      if (panelDrag) consumedSelect.add(source);
+    });
+    session.addEventListener('select', event => {
+      if (!viewerInput.ownsTrigger(event) || !space) return;
+      const source = event.inputSource;
+      if (panelDrag?.source === source) {
+        panelDrag.completed = true;
+        return;
+      }
+      if (panelDrag || consumedSelect.has(source)) return;
+      const ray = rayFrom(event.frame, source, space, keyboard);
+      if (handleRightClick(ray)) return;
+      if (ray?.handle === 'address') {
+        keyboard.open = true;
+        keyboard.addressMode = true;
+        drawKeyboard(keyboard);
+      } else if (ray?.key) selectKey(keyboard, ray.key);
+      else if (ray?.point) sendKey({ type: 'click', ...ray.point });
+    });
+    session.addEventListener('selectend', event => {
+      if (!viewerInput.ownsTrigger(event) || panelDrag?.source !== event.inputSource) return;
+      updatePanelDrag(panelDrag, rayFrom(event.frame, event.inputSource, space, keyboard),
+        performance.now(), 0, true, eyePosition);
+      finishPanelDrag(panelDrag);
+      panelDrag = null;
+    });
+    session.addEventListener('inputsourceschange', event => {
+      if (panelDrag && event.removed.includes(panelDrag.source)) {
+        finishPanelDrag(panelDrag);
+        panelDrag = null;
+      }
+    });
+    function renderFrame(time, frame) {
+      session.requestAnimationFrame(renderFrame);
+      viewerInput.beginFrame();
+      if (!space) {
+        const initial = frame.getViewerPose(localSpace);
+        if (!initial) return;
+        const matrix = initial.transform.matrix;
+        const yaw = Math.atan2(matrix[8], matrix[10]);
+        space = localSpace.getOffsetReferenceSpace(new XRRigidTransform(
+          initial.transform.position, { y: Math.sin(yaw / 2), w: Math.cos(yaw / 2) }));
+      }
+      const pose = frame.getViewerPose(space);
+      if (!pose) return;
+      const eye = pose.transform.position;
+      eyePosition = [eye.x, eye.y, eye.z];
+      if (!panelDrag) faceViewer(eyePosition);
+      const rays = [];
+      let hoverRay = null;
+      for (const source of session.inputSources) {
+        let ray = rayFrom(frame, source, space, keyboard);
+        if (!ray) continue;
+        viewerInput.update(source, ray);
+        const axes = source.gamepad?.axes;
+        const y = axes && (axes.length > 3 ? axes[3] : axes[1]);
+        if (panelDrag?.source === source) {
+          updatePanelDrag(panelDrag, ray, time, y || 0, false, eyePosition);
+          const hit = intersectPanel(ray.origin, ray.direction);
+          if (hit) ray = { ...ray, hit: hit.world };
+        } else if (!panelDrag && ray.point && Math.abs(y) > 0.25 && time - lastScroll > 100) {
+          lastScroll = time;
+          input('wheel', ray.point, Math.round(y * 115));
+        }
+        if (!panelDrag && ray.point && !source.gamepad?.buttons?.[0]?.pressed &&
+            (!hoverRay || source === hoverSource ||
+             (hoverRay.source !== hoverSource && source.handedness === 'right')))
+          hoverRay = { source, point: ray.point };
+        rays.push(ray);
+      }
+      if (image && hoverRay) {
+        const { source, point } = hoverRay;
+        if (source !== hoverSource || !previousHover ||
+            Math.abs(point.x - previousHover.x) >= 0.002 || Math.abs(point.y - previousHover.y) >= 0.002) {
+          hoverSource = source;
+          previousHover = point;
+          queueHover(point);
+        }
+      } else if (previousHover && !panelDrag) {
+        previousHover = null;
+        queueHover(null);
+      }
+      render(layer, pose, rays, mode === 'immersive-ar', keyboard);
+    }
+    session.requestAnimationFrame(renderFrame);
+  } catch (error) {
+    if (session) await session.end().catch(() => {});
+    immersive = false;
+    stopXrReceiver();
+    startFlatReceiver();
+    if (!flatSound) previewAudio.disable();
+    status.textContent = 'Cannot enter XR: ' + error.message;
+  }
+}
+
+const xrButtons = [];
+if (navigator.xr) {
+  for (const [id, mode] of [['vr', 'immersive-vr'], ['ar', 'immersive-ar']]) {
+    const button = document.querySelector('#' + id);
+    xrButtons.push([button, navigator.xr.isSessionSupported(mode).catch(() => false)]);
+    button.addEventListener('click', () => startXR(mode));
+  }
+}
+requestViewer();
+</script>
+</html>

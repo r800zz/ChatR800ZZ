@@ -7,7 +7,7 @@ ChatR800ZZ is a Windows x64 app for chatting with local language models. It star
 - Load GGUF models or OpenVINO IR language models. The app also offers a list of GGUF models to download.
 - Choose OpenVINO for a CPU, supported Intel GPU or Intel NPU. GGUF models can also run through the NVIDIA CUDA and Vulkan backends. Model and device support depends on the available backend and drivers.
 - Enable **API Server** to use the loaded model from OpenAI-compatible clients on the same PC or a private LAN. The default local API URL is `http://127.0.0.1:8080/v1`. [API setup](API_README.txt)
-- Enable **WebXR Server** to serve a chosen folder over HTTPS. The default WebXR port is `8443`. [WebXR setup and certificates](API_README.txt)
+- Enable **WebXR Server/PC Server** to serve a chosen folder over HTTPS. The default WebXR port is `8443`. [WebXR setup and certificates](API_README.txt)
 
 ## Download
 [https://github.com/r800zz/ChatR800ZZ/releases/latest](https://github.com/r800zz/ChatR800ZZ/releases/latest)
@@ -44,7 +44,7 @@ build.bat
 run.bat
 ```
 
-The build uses `CUDA_PATH` and `VULKAN_SDK` to find the optional CUDA and Vulkan toolchains. The first build applies the included Windows patch to the pinned llama.cpp source. After the full build, `build_app.bat` rebuilds the app with the existing llama.cpp binaries. With Inno Setup installed, `build_installer.bat` creates `installer\ChatR800ZZ_Setup.exe`.
+The build uses `CUDA_PATH` and `VULKAN_SDK` to find the optional CUDA and Vulkan toolchains. The first build applies the included Windows patch to the pinned llama.cpp source. After the full build, `build_app.bat` rebuilds the app with the existing llama.cpp binaries. With Inno Setup installed, `build_installer.bat` creates `installer\ChatR800ZZ_Setup_0.3.exe`.
 
 The source repository and installer omit model weights. Select a model after launching the app. [Model and settings details](README.txt)
 

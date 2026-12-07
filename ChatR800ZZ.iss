@@ -1,5 +1,5 @@
 ; 20261130 - Per-user installer with runtime only; models are not bundled.
-#define AppVersion "0.2"
+#define AppVersion "0.3"
 
 [Setup]
 AppId=ChatR800ZZ
