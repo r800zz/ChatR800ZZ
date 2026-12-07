@@ -20,6 +20,19 @@ You can chat directly in ChatR800ZZ. You can also start the **API Server** to us
 [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/l=en)
 You can connect this avatar chat app to ChatR800ZZ and use it as a local AI server.
 
+
+## PC Window Serer
+Allows you to remotely control any window on your PC from a VR headset (PICO/Meta) or an Android tablet/smartphone.
+It is somewhat similar to PCVR (though it differs in that it is not VR and is limited to individual windows rather than the entire desktop).
+It does not use SteamVR.
+Client options include an APK ("PCwindow") and an HTML-based interface.
+
+## PC Browser Server
+Allows you to control the web browser built into the "ChatR800ZZ" software on your PC from a VR headset (PICO/Meta) or an Android tablet/smartphone.
+It is somewhat similar to PCVR (though it differs in that it is not VR and is limited to the web browser rather than the entire desktop).
+It does not use SteamVR.
+Client options include an APK ("PCwindow") and an HTML-based interface.
+
 ## Integration with Web Apps and VR Headsets
 
 ChatR800ZZ includes a built-in WebXR server that hosts local web apps over HTTPS. You can use it to host web-based chat apps, browser games, and WebXR games on your PC.
