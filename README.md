@@ -25,13 +25,13 @@ You can connect this avatar chat app to ChatR800ZZ and use it as a local AI serv
 Allows you to remotely control any window on your PC from a VR headset (PICO/Meta) or an Android tablet/smartphone.
 It is somewhat similar to PCVR (though it differs in that it is not VR and is limited to individual windows rather than the entire desktop).
 It does not use SteamVR.
-Two clients are available. Choose either the PCwindow Android app (APK) or the HTML interface in a web browser for each connection.
+Two client options are available. Use either the "PCwindow" APK or the HTML interface.
 
 ## PC Browser Server
 Allows you to control the web browser built into the "ChatR800ZZ" software on your PC from a VR headset (PICO/Meta) or an Android tablet/smartphone.
 It is somewhat similar to PCVR (though it differs in that it is not VR and is limited to the web browser rather than the entire desktop).
 It does not use SteamVR.
-Two clients are available. Choose either the PCwindow Android app (APK) or the HTML interface in a web browser for each connection.
+Two client options are available. Use either the "PCwindow" APK or the HTML interface.
 
 ## Integration with Web Apps and VR Headsets
 

@@ -25,17 +25,17 @@ Puedes conectar esta aplicación de chat con avatar a ChatR800ZZ y usar ChatR800
 
 ## PC Window Server
 
-Esta función integrada en ChatR800ZZ permite controlar a distancia una ventana del PC desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
-El control remoto recuerda al PCVR y se limita a la ventana seleccionada. Puedes usarla sin activar el modo VR ni iniciar SteamVR.
-
-Hay dos opciones de cliente. Elige una para cada conexión: la aplicación Android «PCwindow» (APK) o la interfaz HTML que se abre en un navegador web.
+Permite controlar a distancia cualquier ventana del PC desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
+Se parece un poco al PCVR. (Las diferencias con el PCVR son que esta función no es de realidad virtual y que solo permite controlar una ventana, en lugar de todo el escritorio.)
+No utiliza SteamVR.
+Hay dos opciones de cliente. Puedes usar la aplicación «PCwindow» (APK) o la interfaz HTML. Elige solo una.
 
 ## PC Browser Server
 
-Esta función permite controlar a distancia el navegador web integrado en ChatR800ZZ desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
-El control remoto recuerda al PCVR y se limita al navegador integrado. Puedes usarla sin activar el modo VR ni iniciar SteamVR.
-
-Hay dos opciones de cliente. Elige una para cada conexión: la aplicación Android «PCwindow» (APK) o la interfaz HTML que se abre en un navegador web.
+Permite controlar el navegador web integrado en «ChatR800ZZ» en el PC desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
+Se parece un poco al PCVR. (Las diferencias con el PCVR son que esta función no es de realidad virtual y que solo permite controlar el navegador web, en lugar de todo el escritorio.)
+No utiliza SteamVR.
+Hay dos opciones de cliente. Puedes usar la aplicación «PCwindow» (APK) o la interfaz HTML. Elige solo una.
 
 ## Integración con aplicaciones web y visores de realidad virtual
 

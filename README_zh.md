@@ -25,17 +25,17 @@ ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模�
 
 ## PC Window Server
 
-这是 ChatR800ZZ 的内置功能。你可以通过 PICO 或 Meta 的 VR 头显，或 Android 平板电脑、手机，远程控制电脑上选定的应用窗口。
-操作方式类似于 PCVR，控制范围仅限于选定的窗口。使用时无需开启 VR 模式或启动 SteamVR。
-
-客户端有两种可选方式。连接时任选其一：Android 应用「PCwindow」（APK），或在网页浏览器中打开的 HTML 界面。
+可以通过 VR 头显（PICO 或 Meta）、Android 平板电脑或手机，远程控制电脑上的任意窗口。
+它与 PCVR 有一点相似。（与 PCVR 的区别在于，这不是 VR，而且只能控制单个窗口，而不是整个桌面。）
+不使用 SteamVR。
+提供两种客户端。使用时任选其一，「PCwindow」应用（APK）或 HTML 界面。
 
 ## PC Browser Server
 
-你可以通过 PICO 或 Meta 的 VR 头显，或 Android 平板电脑、手机，远程控制 ChatR800ZZ 内置的网页浏览器。
-操作方式类似于 PCVR，控制范围仅限于内置浏览器。使用时无需开启 VR 模式或启动 SteamVR。
-
-客户端有两种可选方式。连接时任选其一：Android 应用「PCwindow」（APK），或在网页浏览器中打开的 HTML 界面。
+可以通过 VR 头显（PICO 或 Meta）、Android 平板电脑或手机，控制电脑上「ChatR800ZZ」内置的网页浏览器。
+它与 PCVR 有一点相似。（与 PCVR 的区别在于，这不是 VR，而且只能控制网页浏览器，而不是整个桌面。）
+不使用 SteamVR。
+提供两种客户端。使用时任选其一，「PCwindow」应用（APK）或 HTML 界面。
 
 ## 与网页应用和 VR 头显配合使用
 

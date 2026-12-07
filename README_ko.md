@@ -25,17 +25,17 @@ ChatR800ZZ에서 직접 대화할 수 있습니다. **API Server**를 시작하�
 
 ## PC Window Server
 
-ChatR800ZZ에 내장된 기능입니다. PICO 또는 Meta VR 헤드셋이나 Android 태블릿·스마트폰에서 PC의 선택한 앱 창을 원격으로 제어할 수 있습니다.
-원격 제어 방식은 PCVR과 비슷하며, 제어 범위는 선택한 창으로 제한됩니다. VR 모드와 SteamVR 없이 사용할 수 있습니다.
-
-클라이언트는 두 가지입니다. 연결할 때 Android 앱 ‘PCwindow’(APK)와 웹 브라우저에서 여는 HTML 인터페이스 중 하나를 선택합니다.
+VR 헤드셋(PICO 또는 Meta)이나 Android 태블릿·스마트폰에서 PC의 원하는 창을 원격으로 제어할 수 있습니다.
+PCVR과 조금 비슷합니다. (PCVR과의 차이는 이 기능이 VR이 아니라는 점과, 데스크톱 전체가 아니라 개별 창만 제어한다는 점입니다.)
+SteamVR을 사용하지 않습니다.
+두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.
 
 ## PC Browser Server
 
-PICO 또는 Meta VR 헤드셋이나 Android 태블릿·스마트폰에서 ChatR800ZZ에 내장된 웹 브라우저를 원격으로 제어할 수 있습니다.
-원격 제어 방식은 PCVR과 비슷하며, 제어 범위는 내장된 웹 브라우저로 제한됩니다. VR 모드와 SteamVR 없이 사용할 수 있습니다.
-
-클라이언트는 두 가지입니다. 연결할 때 Android 앱 ‘PCwindow’(APK)와 웹 브라우저에서 여는 HTML 인터페이스 중 하나를 선택합니다.
+VR 헤드셋(PICO 또는 Meta)이나 Android 태블릿·스마트폰에서 PC의 ‘ChatR800ZZ’에 내장된 웹 브라우저를 제어할 수 있습니다.
+PCVR과 조금 비슷합니다. (PCVR과의 차이는 이 기능이 VR이 아니라는 점과, 데스크톱 전체가 아니라 웹 브라우저만 제어한다는 점입니다.)
+SteamVR을 사용하지 않습니다.
+두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.
 
 ## 웹 앱 및 VR 헤드셋과 연동
 
