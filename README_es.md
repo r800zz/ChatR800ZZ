@@ -23,6 +23,20 @@ Puedes conversar directamente en ChatR800ZZ. También puedes iniciar **API Serve
 
 Puedes conectar esta aplicación de chat con avatar a ChatR800ZZ y usar ChatR800ZZ como servidor local de IA.
 
+## PC Window Server
+
+Esta función integrada en ChatR800ZZ permite controlar a distancia una ventana del PC desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
+El control remoto recuerda al PCVR y se limita a la ventana seleccionada. Puedes usarla sin activar el modo VR ni iniciar SteamVR.
+
+Hay dos opciones de cliente. Elige una para cada conexión: la aplicación Android «PCwindow» (APK) o la interfaz HTML que se abre en un navegador web.
+
+## PC Browser Server
+
+Esta función permite controlar a distancia el navegador web integrado en ChatR800ZZ desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
+El control remoto recuerda al PCVR y se limita al navegador integrado. Puedes usarla sin activar el modo VR ni iniciar SteamVR.
+
+Hay dos opciones de cliente. Elige una para cada conexión: la aplicación Android «PCwindow» (APK) o la interfaz HTML que se abre en un navegador web.
+
 ## Integración con aplicaciones web y visores de realidad virtual
 
 ChatR800ZZ incorpora un servidor WebXR que permite alojar aplicaciones web en tu PC y acceder a ellas por HTTPS. Puedes usarlo para alojar aplicaciones de chat web, juegos de navegador y juegos WebXR.

@@ -23,6 +23,20 @@ ChatR800ZZ単独でチャットできます。**API Server** を起動すると�
 
 このアバターチャットをChatR800ZZに接続し、ChatR800ZZをローカルAIサーバーとして利用できます。
 
+## PC Window Server
+
+ChatR800ZZに内蔵された機能です。PICOやMetaのVRヘッドセット、またはAndroidタブレットやスマートフォンから、PC上で選んだウィンドウを遠隔操作できます。
+PCVRに似た遠隔操作機能で、操作の対象は選択したウィンドウです。VRモードやSteamVRは不要です。
+
+クライアントは2種類あります。Androidアプリ「PCwindow」（APK）か、ウェブブラウザーで開くHTML版のどちらか一方を選んで使います。
+
+## PC Browser Server
+
+ChatR800ZZに内蔵されたブラウザーを、PICOやMetaのVRヘッドセット、またはAndroidタブレットやスマートフォンから遠隔操作できます。
+PCVRに似た遠隔操作機能で、操作の対象は内蔵ブラウザーです。VRモードやSteamVRは不要です。
+
+クライアントは2種類あります。Androidアプリ「PCwindow」（APK）か、ウェブブラウザーで開くHTML版のどちらか一方を選んで使います。
+
 ## ウェブアプリとVRゴーグルとの連携
 
 ChatR800ZZにはWebXRサーバーが内蔵されています。ウェブベースのチャットアプリ、ブラウザーゲーム、WebXRゲームを自分のPCに置き、HTTPSで配信できます。

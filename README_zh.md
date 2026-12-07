@@ -23,6 +23,20 @@ ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模�
 
 可以将这个虚拟角色聊天应用连接到 ChatR800ZZ，并使用 ChatR800ZZ 作为本地 AI 服务器。
 
+## PC Window Server
+
+这是 ChatR800ZZ 的内置功能。你可以通过 PICO 或 Meta 的 VR 头显，或 Android 平板电脑、手机，远程控制电脑上选定的应用窗口。
+操作方式类似于 PCVR，控制范围仅限于选定的窗口。使用时无需开启 VR 模式或启动 SteamVR。
+
+客户端有两种可选方式。连接时任选其一：Android 应用「PCwindow」（APK），或在网页浏览器中打开的 HTML 界面。
+
+## PC Browser Server
+
+你可以通过 PICO 或 Meta 的 VR 头显，或 Android 平板电脑、手机，远程控制 ChatR800ZZ 内置的网页浏览器。
+操作方式类似于 PCVR，控制范围仅限于内置浏览器。使用时无需开启 VR 模式或启动 SteamVR。
+
+客户端有两种可选方式。连接时任选其一：Android 应用「PCwindow」（APK），或在网页浏览器中打开的 HTML 界面。
+
 ## 与网页应用和 VR 头显配合使用
 
 ChatR800ZZ 内置 WebXR 服务器，可以在自己的电脑上托管网页应用，并通过 HTTPS 访问。网页聊天应用、浏览器游戏和 WebXR 游戏都可以用它来托管。

@@ -23,6 +23,20 @@ ChatR800ZZ에서 직접 대화할 수 있습니다. **API Server**를 시작하�
 
 이 아바타 채팅 앱을 ChatR800ZZ에 연결하고 ChatR800ZZ를 로컬 AI 서버로 사용할 수 있습니다.
 
+## PC Window Server
+
+ChatR800ZZ에 내장된 기능입니다. PICO 또는 Meta VR 헤드셋이나 Android 태블릿·스마트폰에서 PC의 선택한 앱 창을 원격으로 제어할 수 있습니다.
+원격 제어 방식은 PCVR과 비슷하며, 제어 범위는 선택한 창으로 제한됩니다. VR 모드와 SteamVR 없이 사용할 수 있습니다.
+
+클라이언트는 두 가지입니다. 연결할 때 Android 앱 ‘PCwindow’(APK)와 웹 브라우저에서 여는 HTML 인터페이스 중 하나를 선택합니다.
+
+## PC Browser Server
+
+PICO 또는 Meta VR 헤드셋이나 Android 태블릿·스마트폰에서 ChatR800ZZ에 내장된 웹 브라우저를 원격으로 제어할 수 있습니다.
+원격 제어 방식은 PCVR과 비슷하며, 제어 범위는 내장된 웹 브라우저로 제한됩니다. VR 모드와 SteamVR 없이 사용할 수 있습니다.
+
+클라이언트는 두 가지입니다. 연결할 때 Android 앱 ‘PCwindow’(APK)와 웹 브라우저에서 여는 HTML 인터페이스 중 하나를 선택합니다.
+
 ## 웹 앱 및 VR 헤드셋과 연동
 
 ChatR800ZZ에는 WebXR 서버가 내장되어 있습니다. PC에서 웹 채팅 앱, 브라우저 게임, WebXR 게임을 호스팅하고 HTTPS로 접속할 수 있습니다.
