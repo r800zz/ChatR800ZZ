@@ -28,14 +28,18 @@ ChatR800ZZ単独でチャットできます。**API Server** を起動すると�
 PICOやMetaのVRヘッドセット、またはAndroidタブレットやスマートフォンから、PC上の任意のウィンドウを遠隔操作できます。
 PCVRに少し近いです。（PCVRとの相違点は、VRではないことと、デスクトップ全体ではなくウィンドウだけを操作することです。）
 SteamVRは使用しません。
-クライアントは2種類用意しています。「PCwindow」（APK）とHTML版のうち、どちらか一方を選んで使います。
+クライアントは2種類用意しています。「PCwindow」（APK）とHTML版のうち、どちらか一方を選んで使います。  
+[APKクライアント：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ja.md)  
+[HTMLクライアント](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## PC Browser Server
 
 PICOやMetaのVRヘッドセット、またはAndroidタブレットやスマートフォンから、PC上の「ChatR800ZZ」に内蔵されたウェブブラウザーを操作できます。
 PCVRに少し近いです。（PCVRとの相違点は、VRではないことと、デスクトップ全体ではなくウェブブラウザーだけを操作することです。）
 SteamVRは使用しません。
-クライアントは2種類用意しています。「PCwindow」（APK）とHTML版のうち、どちらか一方を選んで使います。
+クライアントは2種類用意しています。「PCwindow」（APK）とHTML版のうち、どちらか一方を選んで使います。  
+[APKクライアント：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ja.md)  
+[HTMLクライアント](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## ウェブアプリとVRゴーグルとの連携
 

@@ -28,14 +28,18 @@ ChatR800ZZ — приложение для Windows x64, в котором мож
 Позволяет удалённо управлять любым окном на ПК с VR-гарнитуры PICO или Meta либо с планшета или смартфона на Android.
 Это немного похоже на PCVR. (Отличия от PCVR в том, что это не VR и что управлять можно только отдельным окном, а не всем рабочим столом.)
 SteamVR не используется.
-Предусмотрены два варианта клиента. Выберите один из них — приложение PCwindow (APK) или интерфейс на HTML.
+Предусмотрены два варианта клиента. Выберите один из них — приложение PCwindow (APK) или интерфейс на HTML.  
+[APK-клиент: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ru.md)  
+[HTML-клиент](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## PC Browser Server
 
 Позволяет управлять веб-браузером, встроенным в «ChatR800ZZ» на ПК, с VR-гарнитуры PICO или Meta либо с планшета или смартфона на Android.
 Это немного похоже на PCVR. (Отличия от PCVR в том, что это не VR и что управлять можно только веб-браузером, а не всем рабочим столом.)
 SteamVR не используется.
-Предусмотрены два варианта клиента. Выберите один из них — приложение PCwindow (APK) или интерфейс на HTML.
+Предусмотрены два варианта клиента. Выберите один из них — приложение PCwindow (APK) или интерфейс на HTML.  
+[APK-клиент: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ru.md)  
+[HTML-клиент](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## Интеграция с веб-приложениями и VR-гарнитурами
 

@@ -28,14 +28,18 @@ ChatR800ZZ เป็นแอปสำหรับ Windows x64 ที่ใช�
 ควบคุมหน้าต่างใดก็ได้บนพีซีจากระยะไกลผ่านแว่น VR (PICO หรือ Meta) หรือแท็บเล็ตหรือสมาร์ตโฟน Android
 คล้ายกับ PCVR อยู่เล็กน้อย (จุดที่ต่างจาก PCVR คือฟังก์ชันนี้ไม่ใช่ VR และควบคุมได้เฉพาะหน้าต่างเดียว ไม่ใช่เดสก์ท็อปทั้งหมด)
 ฟังก์ชันนี้ไม่ใช้ SteamVR
-มีไคลเอนต์ให้เลือกสองแบบ เลือกใช้เพียงแบบใดแบบหนึ่งระหว่างแอป «PCwindow» (APK) กับอินเทอร์เฟซ HTML
+มีไคลเอนต์ให้เลือกสองแบบ เลือกใช้เพียงแบบใดแบบหนึ่งระหว่างแอป «PCwindow» (APK) กับอินเทอร์เฟซ HTML  
+[ไคลเอนต์ APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_th.md)  
+[ไคลเอนต์ HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## PC Browser Server
 
 ควบคุมเว็บเบราว์เซอร์ที่มีอยู่ในโปรแกรม «ChatR800ZZ» บนพีซีผ่านแว่น VR (PICO หรือ Meta) หรือแท็บเล็ตหรือสมาร์ตโฟน Android
 คล้ายกับ PCVR อยู่เล็กน้อย (จุดที่ต่างจาก PCVR คือฟังก์ชันนี้ไม่ใช่ VR และควบคุมได้เฉพาะเว็บเบราว์เซอร์ ไม่ใช่เดสก์ท็อปทั้งหมด)
 ฟังก์ชันนี้ไม่ใช้ SteamVR
-มีไคลเอนต์ให้เลือกสองแบบ เลือกใช้เพียงแบบใดแบบหนึ่งระหว่างแอป «PCwindow» (APK) กับอินเทอร์เฟซ HTML
+มีไคลเอนต์ให้เลือกสองแบบ เลือกใช้เพียงแบบใดแบบหนึ่งระหว่างแอป «PCwindow» (APK) กับอินเทอร์เฟซ HTML  
+[ไคลเอนต์ APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_th.md)  
+[ไคลเอนต์ HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## การใช้งานร่วมกับเว็บแอปและแว่น VR
 

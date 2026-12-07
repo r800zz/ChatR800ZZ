@@ -28,14 +28,18 @@ ChatR800ZZ에서 직접 대화할 수 있습니다. **API Server**를 시작하�
 VR 헤드셋(PICO 또는 Meta)이나 Android 태블릿·스마트폰에서 PC의 원하는 창을 원격으로 제어할 수 있습니다.
 PCVR과 조금 비슷합니다. (PCVR과의 차이는 이 기능이 VR이 아니라는 점과, 데스크톱 전체가 아니라 개별 창만 제어한다는 점입니다.)
 SteamVR을 사용하지 않습니다.
-두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.
+두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.  
+[APK 클라이언트: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ko.md)  
+[HTML 클라이언트](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## PC Browser Server
 
 VR 헤드셋(PICO 또는 Meta)이나 Android 태블릿·스마트폰에서 PC의 ‘ChatR800ZZ’에 내장된 웹 브라우저를 제어할 수 있습니다.
 PCVR과 조금 비슷합니다. (PCVR과의 차이는 이 기능이 VR이 아니라는 점과, 데스크톱 전체가 아니라 웹 브라우저만 제어한다는 점입니다.)
 SteamVR을 사용하지 않습니다.
-두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.
+두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.  
+[APK 클라이언트: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ko.md)  
+[HTML 클라이언트](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## 웹 앱 및 VR 헤드셋과 연동
 
