@@ -42,7 +42,7 @@ SteamVR не используется.
 [HTML-клиент](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## Выбор устройства для ИИ
-![Экран выбора устройства](./jpeg/device.jpeg)
+![Экран выбора устройства](./jpeg/device.jpeg)  
 Чтобы пользоваться функциями ИИ, выберите устройство для запуска модели.
 Можно выбрать CPU, Intel NPU или GPU, например видеокарту NVIDIA.
 Лучше всего подойдёт GPU с большим объёмом видеопамяти (VRAM). Также можно использовать CPU или Intel NPU.
