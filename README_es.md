@@ -41,14 +41,6 @@ Hay dos opciones de cliente. Puedes usar la aplicación «PCwindow» (APK) o la 
 [Cliente APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_es.md)  
 [Cliente HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
-## Elegir un dispositivo para la IA
-![Pantalla de selección del dispositivo](./jpeg/device.jpeg)
-Para usar las funciones de IA, elige un dispositivo en el que ejecutar el modelo.
-Puedes elegir una CPU, una NPU de Intel o una GPU, como una de NVIDIA.
-Lo ideal es usar una GPU con suficiente VRAM. También puedes usar una CPU o una NPU de Intel.
-En mi equipo, el chat con IA también funcionó con la CPU.
-En mi equipo, la NPU de Intel fue la que más errores dio. Solo funcionó después de que ajusté la configuración para reducir el consumo de memoria.
-Con una GPU de NVIDIA, es posible que puedas elegir entre CUDA y Vulkan. CUDA suele ser la primera opción para las GPU de NVIDIA.
 
 ## Integración con aplicaciones web y visores de realidad virtual
 
@@ -57,6 +49,15 @@ ChatR800ZZ incorpora un servidor WebXR que permite alojar aplicaciones web en tu
 Los navegadores habituales para visores de realidad virtual, como PICO Browser, Meta Quest Browser y Wolvic, pueden bloquear las solicitudes desde páginas HTTPS a servidores API HTTP de la red local. Esto puede dificultar que las aplicaciones web se conecten a ChatR800ZZ.
 
 También desarrollé un navegador para visores de realidad virtual. En [R800ZZbrowser para PICO y Meta Quest](https://vr180g.com/browser/browser.php?l=es), activa **Allow HTTP API** en el menú para que una aplicación web pueda conectarse a ChatR800ZZ.
+
+## Elegir un dispositivo para la IA
+![Pantalla de selección del dispositivo](./jpeg/device.jpeg)  
+Para usar las funciones de IA, elige un dispositivo en el que ejecutar el modelo.
+Puedes elegir una CPU, una NPU de Intel o una GPU, como una de NVIDIA.
+Lo ideal es usar una GPU con suficiente VRAM. También puedes usar una CPU o una NPU de Intel.
+En mi equipo, el chat con IA también funcionó con la CPU.
+En mi equipo, la NPU de Intel fue la que más errores dio. Solo funcionó después de que ajusté la configuración para reducir el consumo de memoria.
+Con una GPU de NVIDIA, es posible que puedas elegir entre CUDA y Vulkan. CUDA suele ser la primera opción para las GPU de NVIDIA.
 
 ## Compilación en Windows
 
