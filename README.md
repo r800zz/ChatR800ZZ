@@ -38,7 +38,7 @@ Two client options are available. Use either the "PCwindow" APK or the HTML inte
 [Client HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
 ## Choose an AI device
-![Device](./jpeg/device.jpeg)
+![Device](./jpeg/device.jpeg)  
 To use the AI features, select a device to run the model.
 You can choose a CPU, an Intel NPU, or a GPU such as an NVIDIA GPU.
 A GPU with plenty of VRAM is ideal, and you can also use a CPU or an Intel NPU.
