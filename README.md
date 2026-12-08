@@ -37,14 +37,6 @@ Two client options are available. Use either the "PCwindow" APK or the HTML inte
 [Client APK : PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README.md)  
 [Client HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
-## Choose an AI device
-![Device](./jpeg/device.jpeg)  
-To use the AI features, select a device to run the model.
-You can choose a CPU, an Intel NPU, or a GPU such as an NVIDIA GPU.
-A GPU with plenty of VRAM is ideal, and you can also use a CPU or an Intel NPU.
-On my system, AI chat worked on the CPU.
-The Intel NPU was the most prone to errors on my system. It only worked after I adjusted the settings to reduce memory usage.
-With an NVIDIA GPU, you may be able to choose between CUDA and Vulkan. CUDA is usually the first choice for NVIDIA GPUs.
 
 ## Integration with Web Apps and VR Headsets
 
@@ -53,6 +45,15 @@ ChatR800ZZ includes a built-in WebXR server that hosts local web apps over HTTPS
 Common VR headset browsers, including PICO Browser, Meta Quest Browser, and Wolvic, can block requests from HTTPS pages to HTTP API servers on your local network. This can make it difficult for web apps to connect to ChatR800ZZ.
 
 I also developed a browser for VR headsets. With [R800ZZbrowser for PICO and Meta Quest](https://vr180g.com/browser/browser.php?l=en), you can connect a web app to ChatR800ZZ by turning on **Allow HTTP API** in the browser menu.
+
+## Choose an AI device
+![Device](./jpeg/device.jpeg)  
+To use the AI features, select a device to run the model.
+You can choose a CPU, an Intel NPU, or a GPU such as an NVIDIA GPU.
+A GPU with plenty of VRAM is ideal, and you can also use a CPU or an Intel NPU.
+On my system, AI chat worked on the CPU.
+The Intel NPU was the most prone to errors on my system. It only worked after I adjusted the settings to reduce memory usage.
+With an NVIDIA GPU, you may be able to choose between CUDA and Vulkan. CUDA is usually the first choice for NVIDIA GPUs.
 
 ## Build on Windows
 
