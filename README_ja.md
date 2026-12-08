@@ -41,6 +41,15 @@ SteamVRは使用しません。
 [APKクライアント：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ja.md)  
 [HTMLクライアント](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
+## AIに使うデバイスの選択
+![デバイスの選択画面](./jpeg/device.jpeg)
+AI機能を使うには、モデルを実行するデバイスを選択します。
+CPU、Intel NPU、NVIDIAなどのGPUを選べます。
+VRAM容量の多いGPUが理想ですが、CPUやIntel NPUも使えます。
+私の環境では、CPUでもAIチャットができました。
+私の環境ではIntel NPUが最もエラーが出やすく、メモリ使用量を減らすよう設定を調整して初めて動作しました。
+NVIDIAのGPUでは、CUDAとVulkanの両方から選べる場合があります。NVIDIAのGPUでは通常、CUDAを最初に選びます。
+
 ## ウェブアプリとVRゴーグルとの連携
 
 ChatR800ZZにはWebXRサーバーが内蔵されています。ウェブベースのチャットアプリ、ブラウザーゲーム、WebXRゲームを自分のPCに置き、HTTPSで配信できます。

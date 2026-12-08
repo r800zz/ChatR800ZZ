@@ -41,6 +41,15 @@ ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模�
 [APK 客户端：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_zh.md)  
 [HTML 客户端](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
+## 选择 AI 设备
+![设备选择界面](./jpeg/device.jpeg)
+要使用 AI 功能，请选择运行模型的设备。
+你可以选择 CPU、Intel NPU，或 NVIDIA GPU 等图形处理器。
+显存（VRAM）充足的 GPU 是理想选择，CPU 和 Intel NPU 也可以使用。
+在我的电脑上，使用 CPU 也能进行 AI 聊天。
+在我的电脑上，Intel NPU 最容易出错。我调整设置以降低内存占用后，它才正常运行。
+使用 NVIDIA GPU 时，有时可以在 CUDA 和 Vulkan 之间选择。对于 NVIDIA GPU，通常首选 CUDA。
+
 ## 与网页应用和 VR 头显配合使用
 
 ChatR800ZZ 内置 WebXR 服务器，可以在自己的电脑上托管网页应用，并通过 HTTPS 访问。网页聊天应用、浏览器游戏和 WebXR 游戏都可以用它来托管。

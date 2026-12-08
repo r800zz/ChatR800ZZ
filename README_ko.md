@@ -41,6 +41,15 @@ SteamVR을 사용하지 않습니다.
 [APK 클라이언트: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ko.md)  
 [HTML 클라이언트](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
+## AI에 사용할 장치 선택
+![장치 선택 화면](./jpeg/device.jpeg)
+AI 기능을 사용하려면 모델을 실행할 장치를 선택합니다.
+CPU, Intel NPU 또는 NVIDIA GPU 등의 그래픽 장치를 선택할 수 있습니다.
+VRAM 용량이 큰 GPU가 이상적이지만 CPU나 Intel NPU도 사용할 수 있습니다.
+제 환경에서는 CPU로도 AI 채팅을 할 수 있었습니다.
+제 환경에서는 Intel NPU에서 오류가 가장 자주 발생했습니다. 메모리 사용량을 줄이도록 설정을 조정한 뒤에야 작동했습니다.
+NVIDIA GPU에서는 CUDA와 Vulkan 중 하나를 선택할 수 있는 경우가 있습니다. NVIDIA GPU에서는 보통 CUDA를 먼저 선택합니다.
+
 ## 웹 앱 및 VR 헤드셋과 연동
 
 ChatR800ZZ에는 WebXR 서버가 내장되어 있습니다. PC에서 웹 채팅 앱, 브라우저 게임, WebXR 게임을 호스팅하고 HTTPS로 접속할 수 있습니다.

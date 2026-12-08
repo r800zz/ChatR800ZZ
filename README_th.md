@@ -41,6 +41,15 @@ ChatR800ZZ เป็นแอปสำหรับ Windows x64 ที่ใช�
 [ไคลเอนต์ APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_th.md)  
 [ไคลเอนต์ HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
+## เลือกอุปกรณ์สำหรับ AI
+![หน้าจอเลือกอุปกรณ์](./jpeg/device.jpeg)
+หากต้องการใช้ฟังก์ชัน AI ให้เลือกอุปกรณ์สำหรับรันโมเดล
+คุณสามารถเลือก CPU, Intel NPU หรือ GPU เช่น GPU ของ NVIDIA
+GPU ที่มี VRAM มากเป็นตัวเลือกที่เหมาะที่สุด และยังสามารถใช้ CPU หรือ Intel NPU ได้ด้วย
+บนเครื่องของผม ใช้ CPU แชทกับ AI ได้เช่นกัน
+บนเครื่องของผม Intel NPU เกิดข้อผิดพลาดบ่อยที่สุด และใช้งานได้หลังจากที่ผมปรับการตั้งค่าเพื่อลดการใช้หน่วยความจำเท่านั้น
+สำหรับ GPU ของ NVIDIA ในบางกรณีคุณสามารถเลือกได้ระหว่าง CUDA กับ Vulkan โดยปกติจะเลือก CUDA เป็นอันดับแรกสำหรับ GPU ของ NVIDIA
+
 ## การใช้งานร่วมกับเว็บแอปและแว่น VR
 
 ChatR800ZZ มีเซิร์ฟเวอร์ WebXR ในตัว คุณจึงโฮสต์เว็บแอปบนพีซีของตัวเองและเปิดใช้งานผ่าน HTTPS ได้ ไม่ว่าจะเป็นเว็บแชท เกมบนเบราว์เซอร์ หรือเกม WebXR

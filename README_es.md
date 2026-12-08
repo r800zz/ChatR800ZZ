@@ -41,6 +41,15 @@ Hay dos opciones de cliente. Puedes usar la aplicación «PCwindow» (APK) o la 
 [Cliente APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_es.md)  
 [Cliente HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
+## Elegir un dispositivo para la IA
+![Pantalla de selección del dispositivo](./jpeg/device.jpeg)
+Para usar las funciones de IA, elige un dispositivo en el que ejecutar el modelo.
+Puedes elegir una CPU, una NPU de Intel o una GPU, como una de NVIDIA.
+Lo ideal es usar una GPU con suficiente VRAM. También puedes usar una CPU o una NPU de Intel.
+En mi equipo, el chat con IA también funcionó con la CPU.
+En mi equipo, la NPU de Intel fue la que más errores dio. Solo funcionó después de que ajusté la configuración para reducir el consumo de memoria.
+Con una GPU de NVIDIA, es posible que puedas elegir entre CUDA y Vulkan. CUDA suele ser la primera opción para las GPU de NVIDIA.
+
 ## Integración con aplicaciones web y visores de realidad virtual
 
 ChatR800ZZ incorpora un servidor WebXR que permite alojar aplicaciones web en tu PC y acceder a ellas por HTTPS. Puedes usarlo para alojar aplicaciones de chat web, juegos de navegador y juegos WebXR.
