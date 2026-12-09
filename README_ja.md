@@ -19,9 +19,29 @@ ChatR800ZZ単独でチャットできます。**API Server** を起動すると�
 
 ## アバターチャットのウェブサイト
 
-[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=jp)
+アバターチャットサイトの[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=jp)をChatR800ZZに接続し、ChatR800ZZをローカルAIサーバーとして利用できます。
 
-このアバターチャットをChatR800ZZに接続し、ChatR800ZZをローカルAIサーバーとして利用できます。
+[![ChatVRM R800ZZ Edition](./jpeg/chatvrm.jpeg)](https://vr180g.com/chatvrm/?l=jp)
+
+![API Server](./jpeg/apiserver.jpeg)
+
+### Skip API key and model ID checks
+
+他のアプリからAPIでChatR800ZZにつなぐ時、API名 と APIキーの設定をするのが面倒な場合にチェックボックスをオンにします。  
+オンの設定でもLAN専用なのでインターネット経由で接続されることはありません。
+
+### API Server
+
+他のアプリからAPIでR800ZZにつなぐ場合にチェックボックスをオンにします。
+
+### 他のアプリの設定でChatR800ZZのURLを入力する。
+
+ChatR800ZZをインストールしたパソコンと同じパソコンにアプリがある場合は、`http://127.0.0.1:8080/v1` を入力します。(またはAI LAN URL)  
+LAN内の別のパソコンからは、AI LAN URLに表示されているURLのどれかを入力します。  
+例えば、`http://192.168.1.10:8080/v1` のようなURLになります。  
+LAN URLは固定ではありません。Wi-Fiルーターまたはパソコンを再起動すればURLが変わることがあります。  
+VRゴーグルのPICOブラウザ/Meta QuestブラウザではHTTP APIをブロックしているのでアクセスできません。  
+VRゴーグルでは[R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=jp)でメニューの「Allow HTTP API」のチェックボックスをオンにすればChatR800ZZに接続できます。
 
 ## PC Window Server
 

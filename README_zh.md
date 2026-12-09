@@ -19,9 +19,29 @@ ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模�
 
 ## 虚拟角色聊天网站
 
-[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=cn)
+将虚拟角色聊天网站 [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=cn) 连接到 ChatR800ZZ，即可将 ChatR800ZZ 用作本地 AI 服务器。
 
-可以将这个虚拟角色聊天应用连接到 ChatR800ZZ，并使用 ChatR800ZZ 作为本地 AI 服务器。
+[![ChatVRM R800ZZ Edition](./jpeg/chatvrm.jpeg)](https://vr180g.com/chatvrm/?l=cn)
+
+![API Server](./jpeg/apiserver.jpeg)
+
+### Skip API key and model ID checks
+
+如果希望其他应用通过 API 连接 ChatR800ZZ，又想省去配置 API 名称和 API 密钥的步骤，请勾选此复选框。  
+即使启用此选项，API 也仅限局域网访问，无法通过互联网连接。
+
+### API Server
+
+要让其他应用通过 API 连接 R800ZZ，请勾选此复选框。
+
+### 在其他应用的设置中输入 ChatR800ZZ 的 URL
+
+如果应用与 ChatR800ZZ 在同一台电脑上运行，请输入 `http://127.0.0.1:8080/v1`（也可以使用 AI LAN URL 中的地址）。  
+如果从局域网内的另一台电脑连接，请输入 AI LAN URL 中显示的任一地址。  
+例如，URL 可能是 `http://192.168.1.10:8080/v1`。  
+局域网 URL 并非固定地址。重启 Wi-Fi 路由器或电脑后，URL 可能会改变。  
+VR 头显上的 PICO Browser 和 Meta Quest Browser 会拦截 HTTP API 请求，因此无法连接。  
+在 VR 头显上使用 [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=cn) 时，只需在菜单中启用 **Allow HTTP API** 即可连接 ChatR800ZZ。
 
 ## PC Window Server
 

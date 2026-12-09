@@ -19,9 +19,29 @@ ChatR800ZZ เป็นแอปสำหรับ Windows x64 ที่ใช�
 
 ## เว็บไซต์แชทกับอวตาร
 
-[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=th)
+เชื่อมต่อเว็บไซต์แชทกับอวตาร [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=th) เข้ากับ ChatR800ZZ เพื่อใช้ ChatR800ZZ เป็นเซิร์ฟเวอร์ AI ในเครื่อง
 
-คุณสามารถเชื่อมต่อแอปแชทกับอวตารนี้เข้ากับ ChatR800ZZ แล้วใช้ ChatR800ZZ เป็นเซิร์ฟเวอร์ AI ในเครื่องได้
+[![ChatVRM R800ZZ Edition](./jpeg/chatvrm.jpeg)](https://vr180g.com/chatvrm/?l=th)
+
+![API Server](./jpeg/apiserver.jpeg)
+
+### Skip API key and model ID checks
+
+ทำเครื่องหมายในช่องนี้เมื่อต้องการเชื่อมต่อแอปอื่นกับ ChatR800ZZ ผ่าน API โดยไม่ต้องตั้งค่าชื่อ API และคีย์ API  
+แม้จะเปิดตัวเลือกนี้ API ก็ยังใช้งานได้เฉพาะใน LAN จึงไม่สามารถเชื่อมต่อผ่านอินเทอร์เน็ตได้
+
+### API Server
+
+ทำเครื่องหมายในช่องนี้เมื่อต้องการเชื่อมต่อแอปอื่นกับ R800ZZ ผ่าน API
+
+### ป้อน URL ของ ChatR800ZZ ในการตั้งค่าของแอปอื่น
+
+หากแอปทำงานบนพีซีเครื่องเดียวกับ ChatR800ZZ ให้ป้อน `http://127.0.0.1:8080/v1` (หรือใช้ URL ในช่อง AI LAN URL)  
+หากใช้พีซีอีกเครื่องใน LAN ให้ป้อน URL ใด URL หนึ่งที่แสดงในช่อง AI LAN URL  
+ตัวอย่าง URL คือ `http://192.168.1.10:8080/v1`  
+URL ใน LAN อาจเปลี่ยนได้เมื่อรีสตาร์ตเราเตอร์ Wi-Fi หรือพีซี  
+PICO Browser และ Meta Quest Browser บนแว่น VR บล็อกคำขอ HTTP API จึงเชื่อมต่อไม่ได้  
+บนแว่น VR คุณสามารถเชื่อมต่อกับ ChatR800ZZ ผ่าน [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=th) โดยเปิด **Allow HTTP API** ในเมนูของเบราว์เซอร์
 
 ## PC Window Server
 

@@ -17,9 +17,30 @@ ChatR800ZZ is a Windows x64 app for chatting with local language models. It star
 You can chat directly in ChatR800ZZ. You can also start the **API Server** to use ChatR800ZZ as a local AI backend for other chat apps.
 
 ## Avatar Chat Website.
-[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/l=en)
-You can connect this avatar chat app to ChatR800ZZ and use it as a local AI server.
 
+Connect the avatar chat website [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=en) to ChatR800ZZ to use ChatR800ZZ as a local AI server.
+
+[![ChatVRM R800ZZ Edition](./jpeg/chatvrm.jpeg)](https://vr180g.com/chatvrm/?l=en)
+
+![API Server](./jpeg/apiserver.jpeg)
+
+### Skip API key and model ID checks
+
+Enable this checkbox if you want to connect another app to ChatR800ZZ via the API without having to configure the API name and API key.  
+The API remains limited to the LAN even with this option enabled, so it cannot be accessed over the Internet.
+
+### API Server
+
+Enable this checkbox to connect another app to R800ZZ via the API.
+
+### Enter the ChatR800ZZ URL in the other app’s settings
+
+If the app runs on the same PC as ChatR800ZZ, enter `http://127.0.0.1:8080/v1` (or use an AI LAN URL).  
+From another PC on the LAN, enter one of the URLs shown under AI LAN URL.  
+For example, the URL might be `http://192.168.1.10:8080/v1`.  
+The LAN URL can change. Restarting the Wi-Fi router or the PC may change it.  
+PICO Browser and Meta Quest Browser on VR headsets block HTTP API requests, so they cannot connect.  
+On a VR headset, you can connect to ChatR800ZZ using [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=en) by enabling **Allow HTTP API** in its menu.
 
 ## PC Window Server
 Allows you to remotely control any window on your PC from a VR headset (PICO/Meta) or an Android tablet/smartphone.

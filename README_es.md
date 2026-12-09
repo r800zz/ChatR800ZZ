@@ -19,9 +19,29 @@ Puedes conversar directamente en ChatR800ZZ. También puedes iniciar **API Serve
 
 ## Sitio web de chat con avatar
 
-[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=es)
+Conecta el sitio web de chat con avatar [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=es) a ChatR800ZZ para usar ChatR800ZZ como servidor local de IA.
 
-Puedes conectar esta aplicación de chat con avatar a ChatR800ZZ y usar ChatR800ZZ como servidor local de IA.
+[![ChatVRM R800ZZ Edition](./jpeg/chatvrm.jpeg)](https://vr180g.com/chatvrm/?l=es)
+
+![API Server](./jpeg/apiserver.jpeg)
+
+### Skip API key and model ID checks
+
+Marca esta casilla si quieres conectar otra aplicación a ChatR800ZZ mediante la API sin tener que configurar el nombre ni la clave de la API.  
+Con esta opción activada, la API sigue limitada a la red local, de modo que no se puede acceder a ella por Internet.
+
+### API Server
+
+Marca esta casilla para conectar otra aplicación a R800ZZ mediante la API.
+
+### Introduce la URL de ChatR800ZZ en la configuración de la otra aplicación
+
+Si la aplicación se ejecuta en el mismo PC que ChatR800ZZ, introduce `http://127.0.0.1:8080/v1` (o usa una URL de AI LAN URL).  
+Desde otro PC de la red local, introduce una de las direcciones que aparecen en AI LAN URL.  
+Por ejemplo, la URL podría ser `http://192.168.1.10:8080/v1`.  
+La URL de la red local puede cambiar. Si reinicias el router Wi-Fi o el PC, es posible que cambie.  
+PICO Browser y Meta Quest Browser bloquean las solicitudes a API HTTP en los visores de realidad virtual, por lo que no pueden conectarse.  
+En un visor de realidad virtual, puedes conectarte a ChatR800ZZ con [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=es) si activas **Allow HTTP API** en su menú.
 
 ## PC Window Server
 

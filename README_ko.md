@@ -19,9 +19,29 @@ ChatR800ZZ에서 직접 대화할 수 있습니다. **API Server**를 시작하�
 
 ## 아바타 채팅 웹사이트
 
-[ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=kr)
+아바타 채팅 웹사이트 [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=kr)을 ChatR800ZZ에 연결하면 ChatR800ZZ를 로컬 AI 서버로 사용할 수 있습니다.
 
-이 아바타 채팅 앱을 ChatR800ZZ에 연결하고 ChatR800ZZ를 로컬 AI 서버로 사용할 수 있습니다.
+[![ChatVRM R800ZZ Edition](./jpeg/chatvrm.jpeg)](https://vr180g.com/chatvrm/?l=kr)
+
+![API Server](./jpeg/apiserver.jpeg)
+
+### Skip API key and model ID checks
+
+다른 앱에서 API로 ChatR800ZZ에 연결할 때 API 이름과 API 키를 설정하는 번거로움을 줄이려면 이 확인란을 선택합니다.  
+이 옵션을 켜도 API는 LAN에서만 사용할 수 있으므로 인터넷을 통해 연결할 수 없습니다.
+
+### API Server
+
+다른 앱에서 API로 R800ZZ에 연결하려면 이 확인란을 선택합니다.
+
+### 다른 앱의 설정에 ChatR800ZZ URL 입력하기
+
+앱이 ChatR800ZZ와 같은 PC에서 실행되는 경우 `http://127.0.0.1:8080/v1`을 입력합니다(AI LAN URL의 주소도 사용할 수 있습니다).  
+LAN에 있는 다른 PC에서 연결할 때는 AI LAN URL에 표시된 주소 중 하나를 입력합니다.  
+예를 들어 `http://192.168.1.10:8080/v1`과 같은 URL을 사용합니다.  
+LAN URL은 변경될 수 있습니다. Wi-Fi 공유기나 PC를 다시 시작하면 URL이 바뀔 수 있습니다.  
+VR 헤드셋의 PICO Browser와 Meta Quest Browser는 HTTP API 요청을 차단하므로 연결할 수 없습니다.  
+VR 헤드셋에서 [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=kr)의 메뉴에 있는 **Allow HTTP API**를 켜면 ChatR800ZZ에 연결할 수 있습니다.
 
 ## PC Window Server
 
