@@ -55,6 +55,52 @@ On my system, AI chat worked on the CPU.
 The Intel NPU was the most prone to errors on my system. It only worked after I adjusted the settings to reduce memory usage.
 With an NVIDIA GPU, you may be able to choose between CUDA and Vulkan. CUDA is usually the first choice for NVIDIA GPUs.
 
+## Download AI models
+![GGUF download selection screen](./jpeg/downloadgguf.jpeg)  
+The app lets you search and download models from Hugging Face. It also lets you choose from several options.  
+Labels such as 1.5B, 4B, 7B, 8B, and 14B indicate the size of the model (its number of parameters).  
+Smaller models are more likely to run without errors.  
+If the model is too large, it will not run.  
+Start with a small AI model, such as a 1.5B model.
+
+## Conversation log files
+When you use ChatR800ZZ on its own, the conversation is not saved and is lost when you close ChatR800ZZ.  
+When you use ChatR800ZZ as an API server, this depends on the connected chat app.
+
+## AI memory settings: System prompt, Max prompt, Min response, Max output
+![AI memory settings](./jpeg/aimemory.jpeg)
+
+The AI loses its memory each time.  
+The AI does not get smarter as the conversation continues.  
+To make it seem as if the AI remembers, ChatR800ZZ sends the configured instructions and part of the conversation history each time.
+
+### System prompt
+These instructions set the ground rules for the conversation.  
+You can also use them to ask the AI to play a specific character or to tell the AI about yourself.  
+For example, the AI may follow an instruction like “You are my best friend. Talk to me in a friendly way.”  
+When ChatR800ZZ is used as an API server and the connected chat app sends a system prompt, ChatR800ZZ uses the prompt from that app and ignores its own System prompt.  
+An excessively long System prompt increases memory usage, which makes errors more likely.
+
+### Max prompt
+With the current implementation, when you use ChatR800ZZ on its own, it keeps some of the conversation until you close the app.  
+It keeps the amount of text specified by Max prompt, measured in tokens.  
+It sends this text to the AI up to the number of tokens set in Max prompt.  
+The token budget for the conversation history sent to the AI is Max prompt minus the tokens used by the System prompt.  
+The NPU may have limited memory available. You may get errors unless you set a low value, such as 384.  
+A higher Max prompt makes errors more likely. A lower value makes the AI more likely to forget earlier parts of the conversation.
+
+### Min response
+
+This is the number of tokens reserved for the AI’s reply. Even when the input reaches the Max prompt limit, this much room remains for the reply. The actual reply may be shorter.  
+For example, with a GGUF model, setting Max prompt to 1024 and Min response to 128 reserves a total of 1152 tokens for the input and reply. If the input is 1024 tokens long, up to 128 tokens are available for the reply. A shorter input leaves more room for the reply.  
+If you need a longer reply and increasing Max output results in an error about insufficient room for the reply, increase Min response as well and click Load. Raising the value may increase memory usage.
+
+### Max output
+Sets the maximum number of tokens the AI can generate.  
+Increase this value if the AI’s reply is cut off.  
+Higher values make errors more likely. Lower values make it more likely that the AI’s reply will be cut off.  
+If you want the AI to write a program, set this to 1280 or higher.
+
 ## Build on Windows
 
 Clone the repository into a short path with its pinned dependencies.

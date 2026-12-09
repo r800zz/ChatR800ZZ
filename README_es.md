@@ -59,6 +59,52 @@ En mi equipo, el chat con IA también funcionó con la CPU.
 En mi equipo, la NPU de Intel fue la que más errores dio. Solo funcionó después de que ajusté la configuración para reducir el consumo de memoria.
 Con una GPU de NVIDIA, es posible que puedas elegir entre CUDA y Vulkan. CUDA suele ser la primera opción para las GPU de NVIDIA.
 
+## Descargar modelos de IA
+![Pantalla de selección de descarga de GGUF](./jpeg/downloadgguf.jpeg)  
+La aplicación permite buscar y descargar modelos de Hugging Face. También puedes elegir entre varias opciones.  
+Valores como 1.5B, 4B, 7B, 8B y 14B indican el tamaño del modelo (su número de parámetros).  
+Cuanto menor sea este valor, más probable es que el modelo funcione sin errores.  
+Si el modelo es demasiado grande, no funcionará.  
+Empieza por un modelo de IA pequeño, como uno de 1.5B.
+
+## Archivos del historial de conversación
+Cuando usas ChatR800ZZ por sí solo, la conversación no se guarda y se pierde al cerrar la aplicación.  
+Si lo usas como servidor de API, esto depende de la aplicación de chat conectada.
+
+## Configuración de la memoria de la IA: System prompt, Max prompt, Min response, Max output
+![Configuración de la memoria de la IA](./jpeg/aimemory.jpeg)
+
+La IA pierde la memoria cada vez.  
+La IA no se vuelve más inteligente a medida que avanza la conversación.  
+Para que parezca que la IA recuerda la conversación, ChatR800ZZ le envía cada vez las instrucciones configuradas y parte del historial.
+
+### System prompt
+Estas instrucciones establecen las bases de la conversación.  
+También puedes usarlas para pedir a la IA que interprete a un personaje concreto o para darle información sobre ti.  
+Por ejemplo, la IA podría seguir una instrucción como «Eres mi mejor amigo. Háblame de forma amistosa».  
+Cuando ChatR800ZZ funciona como servidor de API y la aplicación de chat conectada envía un mensaje de sistema, ChatR800ZZ usa el de esa aplicación e ignora su propio System prompt.  
+Un System prompt demasiado largo aumenta el uso de memoria y hace más probable que se produzcan errores.
+
+### Max prompt
+En la versión actual, cuando usas ChatR800ZZ por sí solo, conserva parte de la conversación hasta que cierras la aplicación.  
+Conserva la cantidad de texto en tokens que se establece en Max prompt.  
+Envía ese texto a la IA hasta el límite de tokens indicado en Max prompt.  
+El límite de tokens para el historial que se envía a la IA es Max prompt menos los tokens del System prompt.  
+Puede que la NPU disponga de poca memoria. Es posible que aparezcan errores si no eliges un valor bajo, como 384.  
+Cuanto mayor sea Max prompt, más probable es que se produzcan errores. Cuanto menor sea, más fácil es que la IA olvide partes anteriores de la conversación.
+
+### Min response
+
+Es el número de tokens que se reservan para la respuesta de la IA. Aunque la entrada alcance el límite de Max prompt, queda ese espacio para la respuesta. La respuesta puede ser más corta.  
+Por ejemplo, con un modelo GGUF, si configuras Max prompt en 1024 y Min response en 128, se reservan 1152 tokens en total para la entrada y la respuesta. Si la entrada ocupa 1024 tokens, quedan hasta 128 para la respuesta. Una entrada más corta deja más espacio para la respuesta.  
+Si necesitas una respuesta más larga y al aumentar Max output aparece un error por falta de espacio para la respuesta, aumenta también Min response y pulsa Load. Aumentar este valor puede elevar el uso de memoria.
+
+### Max output
+Indica el número máximo de tokens que puede generar la IA.  
+Aumenta este valor si la respuesta de la IA se corta.  
+Con valores mayores es más probable que aparezcan errores. Con valores menores es más probable que la respuesta se corte.  
+Si quieres que la IA escriba un programa, configura un valor de 1280 o más.
+
 ## Compilación en Windows
 
 Clona el repositorio con las versiones fijadas de sus dependencias en una carpeta con una ruta corta.

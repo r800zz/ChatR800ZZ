@@ -58,6 +58,52 @@ PICO Browser、Meta Quest Browser 和 Wolvic 等常见的 VR 头显浏览器可�
 在我的电脑上，Intel NPU 最容易出错。我调整设置以降低内存占用后，它才正常运行。
 使用 NVIDIA GPU 时，有时可以在 CUDA 和 Vulkan 之间选择。对于 NVIDIA GPU，通常首选 CUDA。
 
+## 下载 AI 模型
+![GGUF 下载选择界面](./jpeg/downloadgguf.jpeg)  
+应用可以从 Hugging Face 搜索并下载模型，也可以从提供的几个选项中选择。  
+1.5B、4B、7B、8B、14B 等数字表示模型的大小（参数数量）。  
+数字越小，模型越容易正常运行，越不容易出错。  
+模型太大时，无法运行。  
+请先尝试 1.5B 之类的小型 AI 模型。
+
+## 对话日志文件
+单独使用 ChatR800ZZ 时，对话内容不会保存，关闭 ChatR800ZZ 后就会消失。  
+用作 API 服务器时，是否保存取决于连接的聊天应用。
+
+## AI 内存设置：System prompt、Max prompt、Min response、Max output
+![AI 内存设置](./jpeg/aimemory.jpeg)
+
+AI 每次都会失去记忆。  
+继续对话也不会让 AI 变得更聪明。  
+为了让 AI 看起来还记得之前的对话，ChatR800ZZ 每次都会发送已设置的指令和部分对话历史。
+
+### System prompt
+这是用于设定对话前提的指令。  
+你也可以用它让 AI 扮演特定角色，或让 AI 了解你的情况。  
+例如，写下「你是我最好的朋友，请用友好的语气和我说话」，AI 可能会遵循这条指令。  
+当 ChatR800ZZ 用作 API 服务器，而连接的聊天应用发送了系统提示词时，ChatR800ZZ 会使用该应用发来的提示词，忽略自己的 System prompt。  
+System prompt 太长会增加内存占用，使错误更容易发生。
+
+### Max prompt
+在当前版本中，单独使用 ChatR800ZZ 时，应用会保留部分对话，直至关闭。  
+保留的文本量按 Max prompt 设置的 token 数计算。  
+发送给 AI 的文本以 Max prompt 设置的 token 数为上限。  
+发送给 AI 的对话历史可用的 token 数等于 Max prompt 减去 System prompt 所占的 token 数。  
+NPU 可用的内存可能较少。若不设置成 384 之类的较小数值，可能会出现错误。  
+Max prompt 越大，越容易出错。数值越小，AI 越容易忘记之前的对话。
+
+### Min response
+
+为 AI 的回复预留的 token 数。即使输入达到 Max prompt 的上限，也会为回复留出这么多空间。实际回复可能比这个数值短。  
+例如，使用 GGUF 时，如果将 Max prompt 设为 1024、Min response 设为 128，就会为输入和回复共预留 1152 个 token。如果输入占用 1024 个 token，回复最多可用 128 个 token。输入越短，留给回复的空间就越多。  
+如果需要更长的回复，而调高 Max output 后出现回复空间不足的错误，请同时调高 Min response 并点击 Load。增大该值可能会增加内存占用。
+
+### Max output
+指定 AI 可以生成的最大 token 数。  
+如果 AI 的回复中途被截断，请调高这个数值。  
+数值越大，越容易发生错误。数值越小，AI 的回复越容易被截断。  
+如果你想让 AI 编写程序，请将这个数值调到 1280 或更高。
+
 ## 在 Windows 上构建
 
 将仓库及其锁定版本的依赖克隆到路径较短的目录中。
