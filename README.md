@@ -16,6 +16,25 @@ ChatR800ZZ is a Windows x64 app for chatting with local language models. It star
 
 You can chat directly in ChatR800ZZ. You can also start the **API Server** to use ChatR800ZZ as a local AI backend for other chat apps.
 
+## Features
+
+### Focus on low-spec PCs
+
+ChatR800ZZ is designed for low-spec PCs and can also use an NPU. (On low-spec PCs, we recommend using the CPU and advise against using the NPU.)  
+You can use it on a PC without an expensive gaming GPU.
+It also supports NVIDIA CUDA and Vulkan for use on high-spec PCs.
+
+### Focus on VR/AR/XR integration
+
+- We aim to connect AI and VR.
+- We aim to connect VR headsets and PCs.
+
+### R800ZZ ecosystem
+
+Our work goes beyond building a single AI server app.  
+ChatR800ZZ is one of many apps made by R800ZZ.
+These apps form an ecosystem and work together.
+
 ## Avatar Chat Website.
 
 Connect the avatar chat website [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=en) to ChatR800ZZ to use ChatR800ZZ as a local AI server.

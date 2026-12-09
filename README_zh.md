@@ -17,6 +17,25 @@ ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模�
 
 可以直接在 ChatR800ZZ 中与模型聊天，也可以启动 **API Server**，让 ChatR800ZZ 为其他聊天应用提供本地 AI 服务。
 
+## 特色
+
+### 注重低配置电脑
+
+ChatR800ZZ 针对低配置电脑设计，也可以使用 NPU。（低配置电脑建议使用 CPU，不建议使用 NPU。）  
+没有昂贵游戏显卡的电脑也能使用。
+ChatR800ZZ 还支持 NVIDIA CUDA 和 Vulkan，可以在高配置电脑上使用。
+
+### 注重与 VR/AR/XR 的整合
+
+- 我们希望将 AI 与 VR 连接起来。
+- 我们希望将 VR 头显与电脑连接起来。
+
+### R800ZZ 生态系统
+
+我们的工作不限于开发一款 AI 服务器应用。  
+ChatR800ZZ 是 R800ZZ 开发的众多应用之一。
+这些应用相互协作，形成一个生态系统。
+
 ## 虚拟角色聊天网站
 
 将虚拟角色聊天网站 [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=cn) 连接到 ChatR800ZZ，即可将 ChatR800ZZ 用作本地 AI 服务器。

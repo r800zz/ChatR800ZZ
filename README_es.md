@@ -17,6 +17,25 @@ ChatR800ZZ es una aplicación para Windows x64 que permite conversar con modelos
 
 Puedes conversar directamente en ChatR800ZZ. También puedes iniciar **API Server** para usar ChatR800ZZ como servidor local de IA para otras aplicaciones de chat.
 
+## Características
+
+### Enfoque en equipos de especificaciones modestas
+
+ChatR800ZZ está diseñado para equipos de especificaciones modestas y también puede usar una NPU. (En estos equipos, recomendamos usar la CPU y desaconsejamos usar la NPU.)  
+Puedes usarlo en un PC sin una GPU costosa para juegos.
+También es compatible con NVIDIA CUDA y Vulkan para su uso en equipos más potentes.
+
+### Enfoque en la integración con VR/AR/XR
+
+- Buscamos conectar la IA con la realidad virtual.
+- Buscamos conectar los visores de realidad virtual con los PC.
+
+### Ecosistema R800ZZ
+
+Nuestro trabajo va más allá de crear una sola aplicación que funcione como servidor de IA.  
+ChatR800ZZ es una de las muchas aplicaciones creadas por R800ZZ.
+Estas aplicaciones forman un ecosistema y funcionan en conjunto.
+
 ## Sitio web de chat con avatar
 
 Conecta el sitio web de chat con avatar [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=es) a ChatR800ZZ para usar ChatR800ZZ como servidor local de IA.

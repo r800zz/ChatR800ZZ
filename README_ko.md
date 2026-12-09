@@ -17,6 +17,25 @@ ChatR800ZZ는 로컬 언어 모델과 대화할 수 있는 Windows x64 앱입니
 
 ChatR800ZZ에서 직접 대화할 수 있습니다. **API Server**를 시작하면 다른 채팅 앱에서 ChatR800ZZ를 로컬 AI 서버로 사용할 수도 있습니다.
 
+## 특징
+
+### 저사양 PC 중시
+
+ChatR800ZZ는 저사양 PC에 맞춰 설계되었으며 NPU도 사용할 수 있습니다. (저사양 PC에서는 CPU 사용을 권장하며 NPU 사용은 권장하지 않습니다.)  
+고가의 게이밍 GPU가 없는 PC에서도 사용할 수 있습니다.
+NVIDIA CUDA와 Vulkan도 지원해 고사양 PC에서도 사용할 수 있습니다.
+
+### VR/AR/XR 연동 중시
+
+- AI와 VR의 연결을 지향합니다.
+- VR 헤드셋과 PC의 연결을 지향합니다.
+
+### R800ZZ 생태계
+
+AI 서버 앱 하나를 만드는 데서 그치지 않습니다.  
+ChatR800ZZ는 R800ZZ가 만든 여러 앱 중 하나입니다.
+이 앱들은 서로 연동되는 생태계를 이룹니다.
+
 ## 아바타 채팅 웹사이트
 
 아바타 채팅 웹사이트 [ChatVRM R800ZZ Edition](https://vr180g.com/chatvrm/?l=kr)을 ChatR800ZZ에 연결하면 ChatR800ZZ를 로컬 AI 서버로 사용할 수 있습니다.
