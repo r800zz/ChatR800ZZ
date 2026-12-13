@@ -16,6 +16,7 @@ ChatR800ZZ는 로컬 언어 모델과 대화할 수 있는 Windows x64 앱입니
 ## 단독 채팅과 AI 서버
 
 ChatR800ZZ에서 직접 대화할 수 있습니다. **API Server**를 시작하면 다른 채팅 앱에서 ChatR800ZZ를 로컬 AI 서버로 사용할 수도 있습니다.
+OpenAI API 호환.
 
 ## 특징
 
@@ -58,6 +59,7 @@ ChatR800ZZ는 R800ZZ가 만든 여러 앱 중 하나입니다.
 ### API Server
 
 다른 앱에서 API로 R800ZZ에 연결하려면 이 확인란을 선택합니다.
+OpenAI API 호환.
 
 ### 다른 앱의 설정에 ChatR800ZZ URL 입력하기
 
