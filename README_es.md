@@ -112,6 +112,12 @@ Cuanto menor sea este valor, más probable es que el modelo funcione sin errores
 Si el modelo es demasiado grande, no funcionará.  
 Empieza por un modelo de IA pequeño, como uno de 1.5B.
 
+### Personalidad del modelo de IA
+Incluso los modelos de IA con el mismo nombre de archivo pueden tener personalidades muy diferentes según quién los distribuya.
+El entrenamiento adicional puede cambiar la personalidad de un modelo de IA.
+Los modelos base sin entrenamiento adicional pueden ser demasiado serios y poco interesantes para conversar con la IA como con un amigo.
+Investigue por su cuenta en qué idiomas destaca cada modelo y qué tipo de personalidad tiene.
+
 ## Archivos del historial de conversación
 Cuando usas ChatR800ZZ por sí solo, la conversación no se guarda y se pierde al cerrar la aplicación.  
 Si lo usas como servidor de API, esto depende de la aplicación de chat conectada.
