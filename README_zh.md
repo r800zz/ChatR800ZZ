@@ -15,7 +15,8 @@ ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模�
 
 ## 独立聊天和 AI 服务器
 
-可以直接在 ChatR800ZZ 中与模型聊天，也可以启动 **API Server**，让 ChatR800ZZ 为其他聊天应用提供本地 AI 服务。
+可以直接在 ChatR800ZZ 中与模型聊天，也可以启动 **API Server**，让 ChatR800ZZ 为其他聊天应用提供本地 AI 服务。  
+兼容 OpenAI API。
 
 ## 特色
 
@@ -57,7 +58,8 @@ ChatR800ZZ 是 R800ZZ 开发的众多应用之一。
 
 ### API Server
 
-要让其他应用通过 API 连接 R800ZZ，请勾选此复选框。
+要让其他应用通过 API 连接 R800ZZ，请勾选此复选框。  
+兼容 OpenAI API。
 
 ### 在其他应用的设置中输入 ChatR800ZZ 的 URL
 
