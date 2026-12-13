@@ -109,6 +109,12 @@ Smaller models are more likely to run without errors.
 If the model is too large, it will not run.  
 Start with a small AI model, such as a 1.5B model.
 
+### AI Model Personality
+Even AI models with the same filename may have very different personalities depending on who distributes them.  
+Additional training can change the personality of an AI model.  
+Base models without additional training may be too serious and uninteresting for conversations with AI as a friend.  
+Please research for yourself which languages each model excels at and what kind of personality it has.
+
 ## Conversation log files
 When you use ChatR800ZZ on its own, the conversation is not saved and is lost when you close ChatR800ZZ.  
 When you use ChatR800ZZ as an API server, this depends on the connected chat app.
