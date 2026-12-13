@@ -18,6 +18,12 @@ You can chat directly in ChatR800ZZ. You can also start the **API Server** to us
 
 ## Features
 
+### Multi-Server
+- AI LLM Server
+- PC Application Server (Single window only)
+- PC Web Browser Server
+- WebXR Server (HTTPS Server)
+
 ### Focus on low-spec PCs
 
 ChatR800ZZ is designed for low-spec PCs and can also use an NPU. (On low-spec PCs, we recommend using the CPU and advise against using the NPU.)  
