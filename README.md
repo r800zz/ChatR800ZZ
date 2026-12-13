@@ -14,7 +14,8 @@ ChatR800ZZ is a Windows x64 app for chatting with local language models. It star
 
 ## Standalone Chat and AI Server
 
-You can chat directly in ChatR800ZZ. You can also start the **API Server** to use ChatR800ZZ as a local AI backend for other chat apps.
+You can chat directly in ChatR800ZZ. You can also start the **API Server** to use ChatR800ZZ as a local AI backend for other chat apps.  
+OpenAI API Compatible.
 
 ## Features
 
@@ -56,7 +57,8 @@ The API remains limited to the LAN even with this option enabled, so it cannot b
 
 ### API Server
 
-Enable this checkbox to connect another app to R800ZZ via the API.
+Enable this checkbox to connect another app to R800ZZ via the API.  
+OpenAI API Compatible.
 
 ### Enter the ChatR800ZZ URL in the other app’s settings
 
