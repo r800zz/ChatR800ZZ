@@ -19,6 +19,12 @@ Puedes conversar directamente en ChatR800ZZ. También puedes iniciar **API Serve
 
 ## Características
 
+### Multiservidor
+- Servidor AI LLM
+- Servidor de aplicaciones de PC (Solo una ventana)
+- Servidor de navegador web de PC
+- Servidor WebXR (Servidor HTTPS)
+
 ### Enfoque en equipos de especificaciones modestas
 
 ChatR800ZZ está diseñado para equipos de especificaciones modestas y también puede usar una NPU. (En estos equipos, recomendamos usar la CPU y desaconsejamos usar la NPU.)  
