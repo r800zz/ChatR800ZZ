@@ -43,13 +43,19 @@ std::wstring gpuFamily(const std::wstring& device){
     if(device.rfind(L"Vulkan",0)==0)return L"vulkan";
     return {};
 }
-fs::path serverPath(const std::wstring& device){auto dir=exeDir()/L"llama";auto family=gpuFamily(device);if(!family.empty())dir/=family;return dir/L"llama-server.exe";}
+fs::path serverPath(const std::wstring& device){
+    auto dir=exeDir()/L"llama";
+    const auto family=gpuFamily(device);
+    if(device==L"CPU")dir/=L"cpu";
+    else if(!family.empty())dir/=family;
+    return dir/L"llama-server.exe";
+}
 std::vector<wchar_t> childEnvironment(const std::wstring& device,const fs::path& dir){
     std::map<std::wstring,std::wstring,CaseLess> env;
     auto p=GetEnvironmentStringsW();if(!p)throw winerr("GetEnvironmentStringsW");
     for(auto q=p;*q;q+=wcslen(q)+1){std::wstring item(q);auto at=item.find(L'=',item[0]==L'='?1:0);if(at==std::wstring::npos)continue;auto key=item.substr(0,at);if(_wcsnicmp(key.c_str(),L"LLAMA_",6)==0||_wcsnicmp(key.c_str(),L"GGML_OPENVINO_",14)==0)continue;env[key]=item.substr(at+1);}
     FreeEnvironmentStringsW(p);
-    if(gpuFamily(device).empty()){env[L"GGML_OPENVINO_DEVICE"]=device;env[L"GGML_OPENVINO_STATEFUL_EXECUTION"]=L"0";}
+    if(device!=L"CPU"&&gpuFamily(device).empty()){env[L"GGML_OPENVINO_DEVICE"]=device;env[L"GGML_OPENVINO_STATEFUL_EXECUTION"]=L"0";}
     // 20261129 - Use the verified plugin compiler for NPU inference.
     if (device == L"NPU") {
         env[L"GGML_OPENVINO_NPU_CONFIG"] = L"NPU_COMPILER_TYPE=PLUGIN";
@@ -250,7 +256,9 @@ struct LlamaBackend::Impl {
         if (in.h == INVALID_HANDLE_VALUE) throw winerr("Open NUL");
         output.start(sa, npu, log);
         job.h=CreateJobObjectW(nullptr,nullptr);if(!job.h)throw winerr("CreateJobObjectW");JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;if(!SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))throw winerr("SetInformationJobObject");
-        auto cmd=quote(exe.wstring())+L" -m "+quote(fs::absolute(model).wstring())+L" --host 127.0.0.1 --port "+std::to_wstring(port)+L" --api-key "+key+L" --alias "+alias+L" --ctx-size "+std::to_wstring(capacity)+L" --parallel 1 --n-gpu-layers all --no-context-shift --no-webui --no-warmup";
+        auto cmd=quote(exe.wstring())+L" -m "+quote(fs::absolute(model).wstring())+L" --host 127.0.0.1 --port "+std::to_wstring(port)+L" --api-key "+key+L" --alias "+alias+L" --ctx-size "+std::to_wstring(capacity)+L" --parallel 1 --no-context-shift --no-webui --no-warmup";
+        if(device==L"CPU")cmd+=L" --device none --n-gpu-layers 0";
+        else cmd+=L" --n-gpu-layers all";
         // 20261129 - Limit NPU logical and physical batch sizes only.
         if (npu) cmd += L" --batch-size 64 --ubatch-size 64";
         // 20261129 - Explicitly select the discovered GPU, not every available GPU.

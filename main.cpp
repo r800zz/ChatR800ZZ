@@ -39,7 +39,7 @@
 #include <chrono>
 #include <algorithm>
 namespace fs=std::filesystem;
-static constexpr wchar_t version[] = L"0.3";
+static constexpr wchar_t version[] = L"0.4";
 static constexpr wchar_t webXrServerLabel[] = L"WebXR Server/PC Server";
 using namespace std::chrono;
 using ov::genai::LLMPipeline;
@@ -53,6 +53,10 @@ static HWND ggufDownloadBtn;
 static HWND settingsBox, websiteLink, channelLink, chatVrmLink, thinkingBox;
 static HFONT font, chatFont;
 static HWND fontSlider, fontLabel;
+static RECT inputDivider{};
+static int requestedInputHeight=0;
+static int inputDragStartY=0, inputDragStartHeight=0;
+static bool draggingInputDivider=false;
 // 20261130 - Models are user supplied; no bundled model is assumed.
 static std::wstring defaultModel(){return {};}
 static fs::path ini;
@@ -90,7 +94,7 @@ static std::vector<std::wstring> devices;
 static LlamaBackend::DeviceList deviceCatalog;
 static bool nativeGpu(const std::wstring& id){return id.rfind(L"CUDA",0)==0||id.rfind(L"Vulkan",0)==0;}
 static bool isIR(const std::wstring& path){return CompareStringOrdinal(fs::path(path).extension().c_str(),-1,L".xml",-1,TRUE)==CSTR_EQUAL;}
-static std::wstring engineName(const std::wstring& id){if(id.rfind(L"CUDA",0)==0)return L"CUDA";if(id.rfind(L"Vulkan",0)==0)return L"Vulkan";return L"OpenVINO";}
+static std::wstring engineName(const std::wstring& id){if(id==L"CPU")return L"CPU backend";if(id.rfind(L"CUDA",0)==0)return L"CUDA";if(id.rfind(L"Vulkan",0)==0)return L"Vulkan";return L"OpenVINO";}
 static std::wstring selectedDevice(){
     LRESULT i=SendMessageW(deviceBox,CB_GETCURSEL,0,0);
     if(i==CB_ERR || static_cast<size_t>(i)>=devices.size()) return {};
@@ -144,11 +148,15 @@ static void applyChatFont(int points){points=std::clamp(points,10,36);HDC dc=Get
 static void populateDevices(const std::wstring& preferred){
     SendMessageW(deviceBox,CB_RESETCONTENT,0,0);devices.clear();
     const bool ir=isIR(text(pathBox));
-    for(const auto& d:deviceCatalog){
-        if(ir&&nativeGpu(d.first))continue;
-        auto index=SendMessageW(deviceBox,CB_ADDSTRING,0,(LPARAM)d.second.c_str());
+    const auto addDevice=[&](const std::wstring& id,const std::wstring& label){
+        auto index=SendMessageW(deviceBox,CB_ADDSTRING,0,(LPARAM)label.c_str());
         if(index==CB_ERR||index==CB_ERRSPACE)throw std::runtime_error("Cannot add device to selection list");
-        devices.insert(devices.begin()+index,d.first);
+        devices.insert(devices.begin()+index,id);
+    };
+    if(!ir)addDevice(L"CPU",L"CPU (llama.cpp)");
+    for(const auto& d:deviceCatalog){
+        if(ir?nativeGpu(d.first):d.first==L"CPU")continue;
+        addDevice(d.first,d.second);
     }
     const auto index=findDevice(preferred);
     SendMessageW(deviceBox,CB_SETCURSEL,index,0);
@@ -539,7 +547,7 @@ static HWND control(const wchar_t* cls,const wchar_t* title,DWORD style,int id=0
 // 20261129 - Collapse model settings without changing their values or the loaded model.
 static void layout(int w,int h){
     auto place=[](HWND control,int x,int y,int width,int height){
-        MoveWindow(control,x,y,std::max(1,width),std::max(1,height),TRUE);
+        MoveWindow(control,x,y,std::max(1,width),std::max(1,height),FALSE);
     };
     TEXTMETRICW metrics{};
     int fontHeight=14;
@@ -595,15 +603,22 @@ static void layout(int w,int h){
     label(lSystem,12,systemRow,95);cell(systemBox,110,systemRow,w-122);
     const int outputY=rowY(systemRow+1);
     const int footerY=h-margin-lineHeight;
-    const int inputHeight=std::max(2*lineHeight+3,fontHeight*4);
+    const int dividerHeight=9;
+    const int minInputHeight=std::max(2*lineHeight+3,fontHeight*4);
+    const int minHistoryHeight=3*lineHeight;
+    const int maxInputHeight=std::max(minInputHeight,
+        footerY-6-dividerHeight-rowStep-outputY-minHistoryHeight);
+    const int inputHeight=std::clamp(requestedInputHeight,minInputHeight,maxInputHeight);
     const int inputY=footerY-3-inputHeight;
-    const int chatToolsY=inputY-rowStep;
+    inputDivider={12,inputY-dividerHeight,w-12,inputY};
+    const int chatToolsY=inputDivider.top-rowStep;
     place(outputBox,12,outputY,w-24,chatToolsY-outputY-3);
     place(singleBox,12,chatToolsY,150,lineHeight);place(fontLabel,170,chatToolsY+2,120,fontHeight+1);
     place(fontSlider,295,chatToolsY,220,lineHeight);
     place(inputBox,12,inputY,w-124,inputHeight);
     place(sendBtn,w-100,inputY,88,lineHeight);place(stopBtn,w-100,inputY+rowStep,88,lineHeight);
     place(clearBtn,12,footerY,110,lineHeight);place(statusBox,134,footerY+1,w-146,fontHeight+2);
+    RedrawWindow(wnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
 }
 static std::wstring chatVrmUrl(LANGID language) {
     const wchar_t* code = L"en";
@@ -718,7 +733,61 @@ static LRESULT drawLoadButton(const NMCUSTOMDRAW& draw) {
     return CDRF_SKIPDEFAULT;
 }
 
-static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{switch(msg){case WM_CREATE:wnd=h;createUI();return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)lp;p->ptMinTrackSize={870,580};return 0;}case WM_SIZE:if(outputBox)layout(LOWORD(lp),HIWORD(lp));return 0;case WM_HSCROLL:if((HWND)lp==fontSlider){applyChatFont((int)SendMessageW(fontSlider,TBM_GETPOS,0,0));return 0;}break;case WM_NOTIFY:{auto n=reinterpret_cast<const NMHDR*>(lp);
+static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{switch(msg){case WM_CREATE:wnd=h;createUI();return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)lp;p->ptMinTrackSize={870,580};return 0;}case WM_SIZE:
+    if(outputBox&&wp!=SIZE_MINIMIZED)layout(LOWORD(lp),HIWORD(lp));
+    return 0;
+case WM_PAINT:{
+    PAINTSTRUCT paint{};
+    HDC dc=BeginPaint(h,&paint);
+    const LONG center=(inputDivider.left+inputDivider.right)/2;
+    const LONG middle=(inputDivider.top+inputDivider.bottom)/2;
+    const RECT grip{center-18,middle-1,center+18,middle+1};
+    FillRect(dc,&grip,GetSysColorBrush(COLOR_3DSHADOW));
+    EndPaint(h,&paint);
+    return 0;
+}
+case WM_SETCURSOR: {
+    if(LOWORD(lp)!=HTCLIENT)break;
+    POINT point{};
+    if(draggingInputDivider || (GetCursorPos(&point)&&ScreenToClient(h,&point)&&PtInRect(&inputDivider,point))){
+        SetCursor(LoadCursorW(nullptr,IDC_SIZENS));
+        return TRUE;
+    }
+    break;
+}
+case WM_LBUTTONDOWN: {
+    const POINT point{static_cast<short>(LOWORD(lp)),static_cast<short>(HIWORD(lp))};
+    RECT rect{};
+    if(!PtInRect(&inputDivider,point)||!GetWindowRect(inputBox,&rect))break;
+    inputDragStartY=point.y;
+    inputDragStartHeight=rect.bottom-rect.top;
+    draggingInputDivider=true;
+    SetCapture(h);
+    return 0;
+}
+case WM_MOUSEMOVE:
+    if(draggingInputDivider){
+        RECT rect{};
+        if(GetClientRect(h,&rect)){
+            const int y=static_cast<short>(HIWORD(lp));
+            requestedInputHeight=inputDragStartHeight+inputDragStartY-y;
+            layout(rect.right,rect.bottom);
+        }
+        return 0;
+    }
+    break;
+case WM_LBUTTONUP:
+case WM_CANCELMODE:
+    if(draggingInputDivider){
+        draggingInputDivider=false;
+        ReleaseCapture();
+        return 0;
+    }
+    break;
+case WM_CAPTURECHANGED:
+    draggingInputDivider=false;
+    break;
+case WM_HSCROLL:if((HWND)lp==fontSlider){applyChatFont((int)SendMessageW(fontSlider,TBM_GETPOS,0,0));return 0;}break;case WM_NOTIFY:{auto n=reinterpret_cast<const NMHDR*>(lp);
     if(n && n->hwndFrom == loadBtn && n->code == NM_CUSTOMDRAW)
         return drawLoadButton(*reinterpret_cast<const NMCUSTOMDRAW*>(lp));
     if(n&&(n->code==NM_CLICK||n->code==NM_RETURN)){if(n->hwndFrom==websiteLink){openLink(L"https://vr180g.com");return 0;}if(n->hwndFrom==channelLink){openLink(L"https://www.youtube.com/@R800ZZ");return 0;}
@@ -773,7 +842,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
     if(!RegisterClassExW(&c))return 1;
 
     const std::wstring title=std::wstring(L"ChatR800ZZ v")+version;
-    auto h=CreateWindowW(c.lpszClassName,title.c_str(),WS_OVERLAPPEDWINDOW,
+    auto h=CreateWindowW(c.lpszClassName,title.c_str(),WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
         CW_USEDEFAULT,CW_USEDEFAULT,1000,738,nullptr,nullptr,inst,nullptr);
     if(!h)return 2;
     ShowWindow(h,show);

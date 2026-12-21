@@ -1,5 +1,5 @@
 ; 20261130 - Per-user installer with runtime only; models are not bundled.
-#define AppVersion "0.3"
+#define AppVersion "0.4"
 
 [Setup]
 AppId=ChatR800ZZ
@@ -28,6 +28,7 @@ Source: "build\Release\llama\*"; DestDir: "{app}\llama"; Flags: ignoreversion re
 #ifdef VCRuntimeDir
 Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}\llama"; Flags: ignoreversion
+Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}\llama\cpu"; Flags: ignoreversion
 Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}\llama\cuda"; Flags: ignoreversion
 Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}\llama\vulkan"; Flags: ignoreversion
 #endif

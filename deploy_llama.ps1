@@ -1,17 +1,27 @@
 # 20261129 - Deploy the separately built llama.cpp runtime and license notices.
+param([switch]$CpuOnly)
 $ErrorActionPreference = 'Stop'
+
+function Copy-LlamaRuntime([string]$Source, [string]$Destination, [string]$BackendDll) {
+    foreach ($name in @('llama-server.exe', $BackendDll)) {
+        if (!(Test-Path -LiteralPath (Join-Path $Source $name) -PathType Leaf)) {
+            throw "Missing llama.cpp runtime: $name in $Source"
+        }
+    }
+    New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    Get-ChildItem -LiteralPath $Source -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -eq 'llama-server.exe' } | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $Destination -Force
+    }
+    Write-Host "Deployed llama.cpp runtime to $Destination"
+}
+
 try {
     $root = $PSScriptRoot
     $src = Join-Path $root 'build\llama-ov\bin\Release'
     $dest = Join-Path $root 'build\Release\llama'
-    New-Item -ItemType Directory -Path $dest -Force | Out-Null
-    foreach ($name in @('llama-server.exe','ggml-openvino.dll')) {
-        if (!(Test-Path -LiteralPath (Join-Path $src $name))) { throw "Missing llama.cpp runtime: $name" }
-    }
-    Get-ChildItem -LiteralPath $src -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -eq 'llama-server.exe' } | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
-        Write-Host "Copied llama/$($_.Name)"
-    }
+    Copy-LlamaRuntime (Join-Path $root 'build\llama-cpu\bin\Release') (Join-Path $dest 'cpu') 'ggml-cpu.dll'
+    if ($CpuOnly) { exit 0 }
+    Copy-LlamaRuntime $src $dest 'ggml-openvino.dll'
     # vcpkg may provide the OpenCL loader instead of the system graphics driver.
     if ($env:VCPKG_ROOT) {
         $ocl = Join-Path $env:VCPKG_ROOT 'installed\x64-windows\bin\OpenCL.dll'
@@ -25,11 +35,7 @@ try {
             Write-Warning "$family runtime not built; skipping deployment"
             continue
         }
-        if (!(Test-Path -LiteralPath (Join-Path $gpuSrc "ggml-$family.dll"))) { throw "Missing ggml-$family.dll" }
-        New-Item -ItemType Directory -Path $gpuDest -Force | Out-Null
-        Get-ChildItem -LiteralPath $gpuSrc -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -eq 'llama-server.exe' } | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $gpuDest -Force
-        }
+        Copy-LlamaRuntime $gpuSrc $gpuDest "ggml-$family.dll"
         if ($family -eq 'cuda') {
             if (!$env:CUDA_PATH) { throw 'CUDA_PATH required to deploy CUDA runtime DLLs' }
             $cudaBin = Join-Path $env:CUDA_PATH 'bin'
