@@ -20,7 +20,18 @@ if(NOT EXISTS "${webview2_sdk}/include/WebView2.h")
     TLS_VERIFY ON TIMEOUT 90)
   file(ARCHIVE_EXTRACT INPUT "${webview2_archive}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/webview2-${webview2_version}")
 endif()
-add_executable(ChatR800ZZ WIN32 main.cpp llama_backend.cpp api_server.cpp api_tls.cpp webxr_files.cpp browser_preview.cpp app_window_preview.cpp browser_audio.cpp gguf_download.cpp gguf_catalog.cpp ChatR800ZZ.rc)
+add_executable(ChatR800ZZ WIN32
+  src/main.cpp
+  src/llama_backend.cpp
+  src/api_server.cpp
+  src/api_tls.cpp
+  src/webxr_files.cpp
+  src/browser_preview.cpp
+  src/app_window_preview.cpp
+  src/browser_audio.cpp
+  src/gguf_download.cpp
+  src/gguf_catalog.cpp
+  ChatR800ZZ.rc)
 target_include_directories(ChatR800ZZ SYSTEM PRIVATE "${webview2_sdk}/include")
 target_link_libraries(ChatR800ZZ PRIVATE "${webview2_sdk}/x64/WebView2LoaderStatic.lib" version)
 set_property(SOURCE ChatR800ZZ.rc APPEND PROPERTY OBJECT_DEPENDS

@@ -39,7 +39,7 @@
 #include <chrono>
 #include <algorithm>
 namespace fs=std::filesystem;
-static constexpr wchar_t version[] = L"0.4";
+static constexpr wchar_t version[] = L"0.5";
 static constexpr wchar_t webXrServerLabel[] = L"WebXR Server/PC Server";
 using namespace std::chrono;
 using ov::genai::LLMPipeline;

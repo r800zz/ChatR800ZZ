@@ -257,12 +257,14 @@ struct LlamaBackend::Impl {
         output.start(sa, npu, log);
         job.h=CreateJobObjectW(nullptr,nullptr);if(!job.h)throw winerr("CreateJobObjectW");JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;if(!SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))throw winerr("SetInformationJobObject");
         auto cmd=quote(exe.wstring())+L" -m "+quote(fs::absolute(model).wstring())+L" --host 127.0.0.1 --port "+std::to_wstring(port)+L" --api-key "+key+L" --alias "+alias+L" --ctx-size "+std::to_wstring(capacity)+L" --parallel 1 --no-context-shift --no-webui --no-warmup";
+        const bool nativeGpu=!gpuFamily(device).empty();
         if(device==L"CPU")cmd+=L" --device none --n-gpu-layers 0";
+        else if(nativeGpu)cmd+=L" --n-gpu-layers auto";
         else cmd+=L" --n-gpu-layers all";
         // 20261129 - Limit NPU logical and physical batch sizes only.
         if (npu) cmd += L" --batch-size 64 --ubatch-size 64";
         // 20261129 - Explicitly select the discovered GPU, not every available GPU.
-        if(!gpuFamily(device).empty())cmd+=L" --device "+quote(device);
+        if(nativeGpu)cmd+=L" --device "+quote(device);
         auto env=childEnvironment(device,exe.parent_path());STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=in.h;si.hStdOutput=si.hStdError=output.childHandle();PROCESS_INFORMATION pi{};
         if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED|CREATE_UNICODE_ENVIRONMENT,env.data(),exe.parent_path().c_str(),&si,&pi))throw winerr("Start llama-server");process.h=pi.hProcess;Handle thread;thread.h=pi.hThread;
         output.closeParentWriter();
