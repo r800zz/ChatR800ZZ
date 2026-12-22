@@ -46,7 +46,7 @@
 #include <initguid.h>
 #include <dxcore.h>
 namespace fs=std::filesystem;
-static constexpr wchar_t version[] = L"0.7";
+static constexpr wchar_t version[] = L"0.8";
 static constexpr wchar_t webXrServerLabel[] = L"WebXR Server/PC Server";
 static constexpr wchar_t codingLabel[] = L"Coding (Save text to WebXR folder, open HTML)";
 static constexpr wchar_t displayCodeLabel[] = L"Display code";
@@ -90,6 +90,8 @@ static std::wstring submittedAttachmentPrompt;
 static bool imageInput=false, chatHasAttachments=false, thinkingControl=false;
 static HWND settingsBox, websiteLink, channelLink, chatVrmLink, thinkingBox;
 static HFONT font, chatFont;
+static HBRUSH loadedChatBrush;
+static constexpr COLORREF loadedChatBackground = RGB(224, 244, 255);
 static HWND fontSlider, fontLabel;
 static RECT inputDivider{};
 static std::optional<int> requestedInputHeight;
@@ -423,9 +425,8 @@ Use .html or .htm for the open command. Answer normally for other requests.)";
     else if(webReply.hasInvalidFileCommand())status="Generation ended: file output command error";
     std::string completionStatus=status;
     if(outputTokens)completionStatus+=" | Output: "+std::to_string(*outputTokens)+" tokens";
-    publish("\n\n["+completionStatus+"]\n\n");
     const auto ms=duration_cast<milliseconds>(steady_clock::now()-start).count();
-    finish(true,true,std::string(status)+" - "+std::to_string(ms)+" ms",std::move(actions));
+    finish(true,true,completionStatus+" - "+std::to_string(ms)+" ms",std::move(actions));
  };
  if(llama){
     const auto generation=llama->generate(system,turns,message.text,message.images,j.s.context,j.s.tokens,j.s.thinking,stopRequested,publish,displayAnswer,recordModelOutput);
@@ -694,12 +695,17 @@ static void refresh(){for(HWND h:{pathBox,deviceBox,contextBox,reserveBox,system
     put(thinkingBox,canToggleThinking?L"Thinking":L"Thinking (N/A)");
     const bool coding=SendMessageW(webOutputBox,BM_GETCHECK,0,0)==BST_CHECKED;
     EnableWindow(loadBtn,!busy&&!closing&&!devices.empty());
-    EnableWindow(sendBtn,!busy&&!closing&&(loaded||coding));
+    EnableWindow(sendBtn,!busy&&!closing);
     EnableWindow(displayCodeBox,!busy&&!closing&&coding);
     EnableWindow(stopBtn,busy&&generating&&!closing);
     EnableWindow(attachBtn,!busy&&!closing);
     EnableWindow(attachedFilesBox,!busy&&!closing&&!attachments.empty());
     EnableWindow(removeAttachmentBtn,!busy&&!closing&&!attachments.empty());
+    static bool chatWasLoaded=false;
+    if(chatWasLoaded!=loaded){
+        chatWasLoaded=loaded;
+        InvalidateRect(outputBox,nullptr,TRUE);
+    }
     refreshApi();
 }
 static void updateJobStatus(){
@@ -1147,7 +1153,7 @@ static std::wstring webActionTarget(const webxr_output::Action& action){
     return std::wstring(L"WebXR ")+operation+L" "+wide(webxr_output::pathForLog(action.name));
 }
 
-static void applyWebActions(const fs::path& root,const std::vector<webxr_output::Action>& actions,bool generatedReply){
+static void applyWebActions(const fs::path& root,const std::vector<webxr_output::Action>& actions,const std::wstring& generationStatus={}){
     std::vector<std::pair<fs::path,fs::path>> saves;
     for(const auto& action:actions){
         if(closing)break;
@@ -1179,7 +1185,7 @@ static void applyWebActions(const fs::path& root,const std::vector<webxr_output:
                 try{
                     urlPath=webxr_output::htmlUrlPath(root,target);
                 }catch(const webxr_output::HtmlFileNotFound& e){
-                    if(generatedReply&&previous==saves.rend())
+                    if(!generationStatus.empty()&&previous==saves.rend())
                         throw std::runtime_error(std::string(e.what())+
                             ". No save command for this file was recognized in this reply.");
                     throw;
@@ -1193,6 +1199,7 @@ static void applyWebActions(const fs::path& root,const std::vector<webxr_output:
             if(target!=name&&!target.empty())
                 targetLabel+=L" (selected path "+wide(webxr_output::pathForLog(target.u8string()))+L")";
             report(targetLabel+L": "+wide(e.what()));
+            if(!generationStatus.empty())put(statusBox,L"WebXR error | "+generationStatus);
         }
     }
 }
@@ -1200,23 +1207,27 @@ static void applyWebActions(const fs::path& root,const std::vector<webxr_output:
 static void sendChat(){
     if(busy||closing)return;
     const auto q=text(inputBox);
-    const bool hasQuestion=q.find_first_not_of(L" \t\r\n")!=std::wstring::npos;
-    if(!hasQuestion&&attachments.empty())return;
+    const auto lastQuestionCharacter=q.find_last_not_of(L" \t\r\n");
+    const bool hasQuestion=lastQuestionCharacter!=std::wstring::npos;
     auto prompt=hasQuestion?utf8(q):std::string("Please review the attached files.");
     const bool webOutput=SendMessageW(webOutputBox,BM_GETCHECK,0,0)==BST_CHECKED;
-    if(webOutput&&attachments.empty()){
+    if(webOutput&&hasQuestion&&attachments.empty()){
         if(auto action=webxr_output::command(prompt)){
             try{
                 const auto root=webXrFolder();
                 put(inputBox,L"");
-                applyWebActions(root,{*action},false);
+                applyWebActions(root,{*action});
             }catch(const std::exception& e){
                 report(webActionTarget(*action)+L": "+wide(e.what()));
             }
             return;
         }
     }
-    if(!loaded)return;
+    if(!loaded){
+        report(L"Please load a model.");
+        return;
+    }
+    if(!hasQuestion&&attachments.empty())return;
     if(!imageInput && std::any_of(attachments.begin(),attachments.end(),chat_attachments::isImage))
         throw std::runtime_error("Image input requires a compatible GGUF loaded with its matching mmproj file on CPU, CUDA or Vulkan.");
     auto settings=readUI();
@@ -1226,8 +1237,10 @@ static void sendChat(){
     replyWebRoot=webOutput?webXrFolder():fs::path{};
     save(settings);
     settings.context=effectiveMaxPrompt.load();
-    std::wstring transcript=L"\nYou: "+q;
+    std::wstring transcript;
     for(const auto& path:attachments)transcript+=L"\n[Attached: "+path.filename().wstring()+L"]";
+    transcript+=L"\nYou: ";
+    if(hasQuestion)transcript.append(q,0,lastQuestionCharacter+1);
     append(transcript+L"\nAI: ");
     if(attachments.empty())put(inputBox,L"");
     else submittedAttachmentPrompt=q;
@@ -1381,9 +1394,17 @@ static LRESULT drawLoadButton(const NMCUSTOMDRAW& draw) {
     return CDRF_SKIPDEFAULT;
 }
 
-static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{switch(msg){case WM_CREATE:wnd=h;createUI();return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)lp;p->ptMinTrackSize={870,580};return 0;}case WM_SIZE:
+static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{switch(msg){case WM_CREATE:wnd=h;loadedChatBrush=CreateSolidBrush(loadedChatBackground);createUI();return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)lp;p->ptMinTrackSize={870,580};return 0;}case WM_SIZE:
     if(outputBox&&wp!=SIZE_MINIMIZED)layout(LOWORD(lp),HIWORD(lp));
     return 0;
+case WM_CTLCOLORSTATIC:
+    if(loaded&&loadedChatBrush&&reinterpret_cast<HWND>(lp)==outputBox){
+        const auto dc=reinterpret_cast<HDC>(wp);
+        SetBkColor(dc,loadedChatBackground);
+        SetTextColor(dc,RGB(20,34,48));
+        return reinterpret_cast<LRESULT>(loadedChatBrush);
+    }
+    break;
 case WM_PAINT:{
     PAINTSTRUCT paint{};
     HDC dc=BeginPaint(h,&paint);
@@ -1492,12 +1513,12 @@ if(r.done){jobProgress.reset();busy=false;generating=false;loaded=r.loaded;updat
     if(!chatHasAttachments || MessageBoxW(wnd,
         L"The reply requests changes to the WebXR folder or opening an HTML page. Apply these actions?",
         L"Coding actions from an attachment conversation",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES)
-        applyWebActions(replyWebRoot,r.webActions,true);
+        applyWebActions(replyWebRoot,r.webActions,wide(r.status));
     busy=false;
 }
 }refresh();}
 updateJobStatus();
-if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
+if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(loadedChatBrush){DeleteObject(loadedChatBrush);loadedChatBrush=nullptr;}if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
     struct Apartment {
         HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
