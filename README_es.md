@@ -156,7 +156,22 @@ Si necesitas una respuesta más larga y al aumentar Max output aparece un error 
 Indica el número máximo de tokens que puede generar la IA.  
 Aumenta este valor si la respuesta de la IA se corta.  
 Con valores mayores es más probable que aparezcan errores. Con valores menores es más probable que la respuesta se corte.  
-Si quieres que la IA escriba un programa, configura un valor de 1280 o más.
+Si quieres que la IA escriba un programa, configura un valor de 8000 o más.
+
+## Vibe coding / Salida a archivos de texto
+![Vibe coding settings](./jpeg/coding.jpeg)  
+Activa la casilla "Coding" y pídele a la IA que guarde su respuesta en un archivo de texto.  
+Si el archivo es HTML, también puedes pedirle a la IA que lo abra en tu navegador web.  
+Desactiva "Coding" cuando no lo necesites para ahorrar memoria.  
+Ajusta los valores de "Min response" y "Max output".  
+Usa valores más altos para generar respuestas más largas.  
+En la captura de arriba, ambos valores están configurados en 9000.  
+Los valores demasiado bajos o demasiado altos pueden provocar errores.  
+Generar archivos grandes puede resultar difícil en equipos menos potentes.  
+Los archivos se guardan en la carpeta que aparece en "WebXR folder".  
+Activa "WebXR Server/PC Server" para crear juegos WebXR y ejecutarlos en un visor de realidad virtual.  
+Los servidores HTTP y HTTPS están integrados, así que no hace falta iniciar un servidor aparte.  
+Por ahora, los errores de JavaScript no se recopilan automáticamente.
 
 ## Compilación en Windows
 
