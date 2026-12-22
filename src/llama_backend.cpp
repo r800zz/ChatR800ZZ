@@ -24,6 +24,64 @@ struct Handle {
     ~Handle(){if(h&&h!=INVALID_HANDLE_VALUE)CloseHandle(h);}
     Handle()=default; Handle(const Handle&)=delete; Handle& operator=(const Handle&)=delete;
 };
+class ModelLoadPriority {
+public:
+    explicit ModelLoadPriority(HANDLE process) : process_(process) {
+        const DWORD priority = GetPriorityClass(process_);
+        if (priority && priority != IDLE_PRIORITY_CLASS && priority != BELOW_NORMAL_PRIORITY_CLASS &&
+            SetPriorityClass(process_, BELOW_NORMAL_PRIORITY_CLASS)) {
+            originalCpu_ = priority;
+        }
+
+        MEMORY_PRIORITY_INFORMATION original{};
+        MEMORY_PRIORITY_INFORMATION lowered{MEMORY_PRIORITY_BELOW_NORMAL};
+        if (GetProcessInformation(process_, ProcessMemoryPriority, &original, sizeof(original)) &&
+            original.MemoryPriority > lowered.MemoryPriority &&
+            SetProcessInformation(process_, ProcessMemoryPriority, &lowered, sizeof(lowered))) {
+            originalMemory_ = original.MemoryPriority;
+        }
+
+        // Win32 doesn't expose child process I/O priority. Use the NT API when available.
+        constexpr auto classId = processIoPriority;
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        const auto query = ntdll ? reinterpret_cast<QueryProcess>(
+            GetProcAddress(ntdll, "NtQueryInformationProcess")) : nullptr;
+        setIo_ = ntdll ? reinterpret_cast<SetProcess>(
+            GetProcAddress(ntdll, "NtSetInformationProcess")) : nullptr;
+        ULONG originalIo = 0;
+        ULONG loweredIo = 1; // IoPriorityLow
+        if (query && setIo_ &&
+            query(process_, classId, &originalIo, sizeof(originalIo), nullptr) >= 0 &&
+            originalIo > loweredIo &&
+            setIo_(process_, classId, &loweredIo, sizeof(loweredIo)) >= 0) {
+            originalIo_ = originalIo;
+        }
+    }
+
+    void restore() const {
+        if (originalIo_) {
+            ULONG original = originalIo_;
+            setIo_(process_, processIoPriority, &original, sizeof(original));
+        }
+        if (originalMemory_) {
+            MEMORY_PRIORITY_INFORMATION original{originalMemory_};
+            SetProcessInformation(process_, ProcessMemoryPriority, &original, sizeof(original));
+        }
+        if (originalCpu_) SetPriorityClass(process_, originalCpu_);
+    }
+
+private:
+    using QueryProcess = LONG (NTAPI *)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+    using SetProcess = LONG (NTAPI *)(HANDLE, ULONG, PVOID, ULONG);
+    static constexpr ULONG processIoPriority = 33; // PROCESSINFOCLASS::ProcessIoPriority
+
+    HANDLE process_;
+    DWORD originalCpu_ = 0;
+    ULONG originalMemory_ = 0;
+    ULONG originalIo_ = 0;
+    SetProcess setIo_ = nullptr;
+};
+
 struct Http {
     HINTERNET h=nullptr;
     explicit Http(HINTERNET v):h(v){}
@@ -252,6 +310,7 @@ struct LlamaBackend::Impl {
     bool npu=false;
     bool qwen4=false;
     bool vision=false;
+    bool templateThinking=false;
     bool alive() const{return process.h&&WaitForSingleObject(process.h,0)==WAIT_TIMEOUT;}
     std::string failure(const std::string& message) const {
         DWORD code = 0;
@@ -275,7 +334,30 @@ struct LlamaBackend::Impl {
         DWORD status=0,len=sizeof(status);if(!WinHttpQueryHeaders(req.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,WINHTTP_HEADER_NAME_BY_INDEX,&status,&len,WINHTTP_NO_HEADER_INDEX))throw winerr("HTTP status");
         char buffer[8192];for(;;){DWORD n=0;if(!WinHttpReadData(req.h,buffer,sizeof(buffer),&n))throw winerr("llama-server HTTP read");if(!n||!consume(buffer,n))break;}return status;
     }
-    json post(const wchar_t* route,const json& payload){std::string body=payload.dump(),out;auto status=request(route,&body,[&](const char* b,size_t n){out.append(b,n);return true;});if(status!=200)throw std::runtime_error("llama-server HTTP "+std::to_string(status)+": "+out);return json::parse(out);}
+    json post(const wchar_t* route,const json& payload,int timeout=120000){std::string body=payload.dump(),out;auto status=request(route,&body,[&](const char* b,size_t n){out.append(b,n);return true;},timeout);if(status!=200)throw std::runtime_error("llama-server HTTP "+std::to_string(status)+": "+out);return json::parse(out);}
+
+    json templateOptions(bool thinking) const {
+        if (!templateThinking) return json::object();
+        return {{"chat_template_kwargs", {{"enable_thinking", thinking}}}};
+    }
+
+    void detectThinkingToggle() {
+        // Render one neutral message both ways to check what this backend actually supports.
+        const auto render = [&](bool enabled) {
+            return post(L"/apply-template", {
+                {"messages", json::array({{{"role", "user"}, {"content", "Hello."}}})},
+                {"add_generation_prompt", true},
+                {"chat_template_kwargs", {{"enable_thinking", enabled}}}
+            }, 2500).at("prompt").get<std::string>();
+        };
+        try {
+            const auto withoutThinking = render(false);
+            templateThinking = render(true) != withoutThinking && render(false) == withoutThinking;
+        } catch (const std::exception&) {
+            // Preserve the existing Qwen4 behavior if a backend cannot answer the probe.
+            templateThinking = qwen4;
+        }
+    }
     void start(const fs::path& model,const std::wstring& device,int promptLimit,int reserve,const std::atomic<bool>& stop){
         npu=device==L"NPU";
         constexpr wchar_t qwen4Prefix[]=L"Qwen4-35B-A3B";
@@ -301,11 +383,12 @@ struct LlamaBackend::Impl {
         const bool nativeGpu=!gpuFamily(device).empty();
         if(device==L"CPU"){
             cmd+=L" --device none --n-gpu-layers 0";
-            // Keep Qwen4 weights file-backed on CPU and avoid a repacked copy in RAM.
-            if(qwen4)cmd+=L" --load-mode mmap --no-repack";
+            if(qwen4)cmd+=L" --load-mode mmap";
         }
         else if(nativeGpu)cmd+=L" --n-gpu-layers auto";
         else cmd+=L" --n-gpu-layers all";
+        // Qwen4 may also place weights on CPU when automatic GPU fitting is in use.
+        if(qwen4&&(device==L"CPU"||nativeGpu))cmd+=L" --no-repack";
         if (!npu && (device == L"CPU" || nativeGpu)) {
             const auto projector = imageProjector(model);
             if (!projector.empty()) {
@@ -321,7 +404,9 @@ struct LlamaBackend::Impl {
         auto env=childEnvironment(device,exe.parent_path());STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=in.h;si.hStdOutput=si.hStdError=output.childHandle();PROCESS_INFORMATION pi{};
         if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED|CREATE_UNICODE_ENVIRONMENT,env.data(),exe.parent_path().c_str(),&si,&pi))throw winerr("Start llama-server");process.h=pi.hProcess;Handle thread;thread.h=pi.hThread;
         output.closeParentWriter();
-        if(!AssignProcessToJobObject(job.h,process.h)){auto e=winerr("Assign llama-server to job");TerminateProcess(process.h,1);throw e;}if(ResumeThread(thread.h)==(DWORD)-1)throw winerr("Resume llama-server");
+        if(!AssignProcessToJobObject(job.h,process.h)){auto e=winerr("Assign llama-server to job");TerminateProcess(process.h,1);throw e;}
+        const ModelLoadPriority loadPriority(process.h);
+        if(ResumeThread(thread.h)==(DWORD)-1)throw winerr("Resume llama-server");
         // Check readiness, then an authenticated endpoint to rule out a port collision.
         while(!stop.load()){
             if(!alive())throw std::runtime_error(failure("llama-server failed to load"));
@@ -331,6 +416,8 @@ struct LlamaBackend::Impl {
             if(ready&&alive()){
                 if(npu && output.npuStartupFailed())
                     throw std::runtime_error(failure("NPU initialization compute failed"));
+                detectThinkingToggle();
+                loadPriority.restore();
                 return;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
@@ -341,10 +428,11 @@ LlamaBackend::LlamaBackend(const fs::path& model,const std::wstring& device,int 
 LlamaBackend::~LlamaBackend()=default;
 bool LlamaBackend::alive()const{return p->alive();}
 bool LlamaBackend::supportsImages()const{return p->vision;}
-std::string LlamaBackend::generate(const std::string& system, Turns& turns, const std::string& prompt,
+bool LlamaBackend::supportsThinkingToggle()const{return p->templateThinking;}
+LlamaBackend::Generation LlamaBackend::generate(const std::string& system, Turns& turns, const std::string& prompt,
                                    const std::vector<std::string>& images, int promptLimit, int tokens,
                                    bool thinking, const std::atomic<bool>& stop, const Publish& publish,
-                                   const Publish& publishAnswer) {
+                                   const Publish& publishAnswer, const std::function<void()>& onOutput) {
     if(!alive())throw std::runtime_error(p->failure("llama-server is not running"));
     if (!images.empty() && !supportsImages()) throw std::runtime_error("This model was loaded without image input");
     promptLimit=std::min(promptLimit,p->context);
@@ -365,8 +453,7 @@ std::string LlamaBackend::generate(const std::string& system, Turns& turns, cons
     size_t first = 0;
     const int available = p->capacity - tokens;
     if (available < 1) throw std::runtime_error("Max output exceeds available context. Increase Min response and reload or reduce Max output.");
-    json templateOptions=json::object();
-    if(p->qwen4)templateOptions["chat_template_kwargs"]={{"enable_thinking",thinking}};
+    auto templateOptions=p->templateOptions(thinking);
     for (;;) {
         if (stop.load()) return {};
         m = messages(first);
@@ -394,24 +481,87 @@ std::string LlamaBackend::generate(const std::string& system, Turns& turns, cons
     auto request=std::move(templateOptions);
     request.update(json{{"model",u8(p->alias)},{"messages",m},{"stream",true},{"max_tokens",tokens},
                         {"temperature",0.7},{"top_p",0.9},{"top_k",20},{"repeat_penalty",1.1},{"cache_prompt",true}});
+    request["stream_options"] = {{"include_usage", true}};
     std::string body=request.dump();
     // 20261129 - Stream reasoning separately; keep only final answers in chat history.
-    std::string line,answer,raw;bool done=false,visible=false,reasoningVisible=false;DWORD status=0;
-    auto event=[&](std::string s){if(!s.empty()&&s.back()=='\r')s.pop_back();if(s.rfind("data:",0)!=0)return;s.erase(0,5);if(!s.empty()&&s[0]==' ')s.erase(0,1);if(s=="[DONE]"){done=true;return;}auto data=json::parse(s);if(data.contains("error"))throw std::runtime_error(data.dump());if(!data.contains("choices")||data["choices"].empty())return;auto& c=data["choices"][0];if(c.contains("finish_reason")&&!c["finish_reason"].is_null())done=true;if(!c.contains("delta"))return;auto& d=c["delta"];if(d.contains("reasoning_content")&&d["reasoning_content"].is_string()){auto reason=d["reasoning_content"].get<std::string>();if(!reason.empty()){if(!reasoningVisible){publish("\n[Thinking]\n");reasoningVisible=true;}publish(reason);}}std::string part;if(d.contains("content")&&d["content"].is_string())part=d["content"].get<std::string>();if(!part.empty()){answer+=part;if(visible)publishAnswer(part);else if(hasText(answer)){visible=true;if(reasoningVisible)publish("\n[Answer]\n");publishAnswer(answer);}}};
-    try{status=p->request(L"/v1/chat/completions",&body,[&](const char* b,size_t n){if(stop.load())return false;raw.append(b,n);if(raw.size()>16000)raw.erase(0,raw.size()-16000);line.append(b,n);size_t at;while((at=line.find('\n'))!=std::string::npos){event(line.substr(0,at));line.erase(0,at+1);}return !stop.load();});}catch(const std::exception& e){if(stop.load())return answer;throw std::runtime_error(p->failure(e.what()));}
-    if(stop.load())return answer;if(status!=200)throw std::runtime_error(p->failure("llama-server HTTP "+std::to_string(status)+": "+raw));if(!line.empty())event(line);if(!done)throw std::runtime_error(p->failure("Incomplete llama-server response"));if(!hasText(answer)){if(reasoningVisible){publish("\n[No final answer generated within the current output limit]\n");return {};}throw std::runtime_error(p->failure("No visible response from llama-server"));}return answer;
+    Generation generation;
+    auto& answer = generation.text;
+    std::string line,raw;bool done=false,visible=false,reasoningVisible=false;DWORD status=0;
+    const auto event = [&](std::string s) {
+        if (!s.empty() && s.back() == '\r') s.pop_back();
+        if (s.rfind("data:", 0) != 0) return;
+        s.erase(0, 5);
+        if (!s.empty() && s.front() == ' ') s.erase(0, 1);
+        if (s == "[DONE]") { done = true; return; }
+        const auto data = json::parse(s);
+        if (data.contains("error")) throw std::runtime_error(data.dump());
+        const auto usage = data.find("usage");
+        if (usage != data.end() && usage->is_object()) {
+            const auto count = usage->find("completion_tokens");
+            if (count != usage->end() && count->is_number_integer() && *count >= 0)
+                generation.outputTokens = count->get<std::size_t>();
+        }
+        if (!data.contains("choices") || data["choices"].empty()) return;
+        const auto& choice = data["choices"][0];
+        if (choice.contains("finish_reason") && !choice["finish_reason"].is_null()) {
+            done = true;
+            generation.outputLimitReached = choice["finish_reason"] == "length";
+        }
+        if (!choice.contains("delta")) return;
+        const auto& delta = choice["delta"];
+        const auto text = [&](const char* key) -> std::string {
+            const auto item = delta.find(key);
+            return item != delta.end() && item->is_string() ? item->get<std::string>() : std::string{};
+        };
+        const auto reason = text("reasoning_content");
+        const auto part = text("content");
+        if (reason.empty() && part.empty()) return;
+        onOutput();
+        if (!reason.empty()) {
+            if (!reasoningVisible) {
+                publish("\n[Thinking]\n");
+                reasoningVisible = true;
+            }
+            publish(reason);
+        }
+        if (part.empty()) return;
+        answer += part;
+        if (visible) publishAnswer(part);
+        else if (hasText(answer)) {
+            visible = true;
+            if (reasoningVisible) publish("\n[Answer]\n");
+            publishAnswer(answer);
+        }
+    };
+    try{status=p->request(L"/v1/chat/completions",&body,[&](const char* b,size_t n){if(stop.load())return false;raw.append(b,n);if(raw.size()>16000)raw.erase(0,raw.size()-16000);line.append(b,n);size_t at;while((at=line.find('\n'))!=std::string::npos){event(line.substr(0,at));line.erase(0,at+1);}return !stop.load();});}catch(const std::exception& e){if(stop.load())return generation;throw std::runtime_error(p->failure(e.what()));}
+    if (stop.load()) return generation;
+    if (status != 200)
+        throw std::runtime_error(p->failure("llama-server HTTP "+std::to_string(status)+": "+raw));
+    if (!line.empty()) event(line);
+    if (!done) throw std::runtime_error(p->failure("Incomplete llama-server response"));
+    if (!hasText(answer)) {
+        if (!reasoningVisible && !generation.outputLimitReached)
+            throw std::runtime_error(p->failure("No visible response from llama-server"));
+        publish("\n[No final answer generated]\n");
+        answer.clear();
+    }
+    return generation;
 }
 
 // 20261129 - Serve independent API messages using the already loaded private server.
-std::string LlamaBackend::apiChat(const std::string& requestJson, int promptLimit, const std::atomic<bool>& stop,
+std::string LlamaBackend::apiChat(const std::string& requestJson, int promptLimit, bool thinking, const std::atomic<bool>& stop,
                                  const Publish& event, const Publish& log) {
     if(!alive())throw std::runtime_error(p->failure("llama-server is not running"));
     auto body=json::parse(requestJson);
+    const auto templateOptions=p->templateOptions(thinking);
+    body.update(templateOptions);
     const bool streaming=body.value("stream",false);
     const auto budget=static_cast<size_t>(std::min({promptLimit,p->context,p->capacity-1}));
     auto countTokens=[&](const json& messages){
         if(stop.load()) throw std::runtime_error("API request cancelled");
-        auto formatted=p->post(L"/apply-template",{{"messages",messages}}).at("prompt").get<std::string>();
+        auto request=templateOptions;
+        request["messages"]=messages;
+        auto formatted=p->post(L"/apply-template",request).at("prompt").get<std::string>();
         return p->post(L"/tokenize",{{"content",formatted},{"add_special",true},{"parse_special",true}}).at("tokens").size();
     };
     auto& messages=body.at("messages");

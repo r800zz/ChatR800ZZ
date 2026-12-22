@@ -9,9 +9,35 @@
 namespace fs = std::filesystem;
 namespace webxr_output {
 namespace {
-constexpr std::string_view opening = "<z_textfileout name=\"";
-constexpr std::string_view endOpening = "\">";
-constexpr std::string_view closing = "</z_textfileout>";
+constexpr std::string_view fileStart = "!z_textfileout";
+constexpr std::string_view fileEnd = "!z_end_textfileout";
+
+bool horizontalSpace(char c) { return c == ' ' || c == '\t'; }
+
+void trimTrailingSpace(std::string_view& text) {
+    while (!text.empty() && horizontalSpace(text.back())) text.remove_suffix(1);
+}
+
+std::optional<std::string_view> commandArgument(std::string_view line, std::string_view name) {
+    if (line.substr(0, name.size()) != name) return std::nullopt;
+    line.remove_prefix(name.size());
+    if (!line.empty() && !horizontalSpace(line.front())) return std::nullopt;
+    while (!line.empty() && horizontalSpace(line.front())) line.remove_prefix(1);
+    trimTrailingSpace(line);
+    return line;
+}
+
+std::string_view unquotePath(std::string_view path) {
+    if (path.size() >= 2 && path.front() == '"' && path.back() == '"') {
+        path.remove_prefix(1);
+        path.remove_suffix(1);
+    }
+    return path;
+}
+
+struct DirectoryNotFound : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 bool equalWindows(std::wstring_view a, std::wstring_view b) {
     return CompareStringOrdinal(a.data(), static_cast<int>(a.size()),
@@ -23,7 +49,8 @@ std::runtime_error windowsError(const char* message, DWORD error = GetLastError(
 }
 
 std::wstring widePath(std::string_view name) {
-    if (name.empty() || name.size() > 32767) throw std::runtime_error("Invalid WebXR path length");
+    if (name.empty()) throw std::runtime_error("No WebXR path was supplied");
+    if (name.size() > 32767) throw std::runtime_error("WebXR path is too long");
     const auto size = static_cast<int>(name.size());
     const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), size, nullptr, 0);
     if (!length) throw std::runtime_error("WebXR paths must be valid UTF-8");
@@ -35,9 +62,13 @@ std::wstring widePath(std::string_view name) {
 }
 
 void validateName(std::wstring_view name) {
-    if (name.empty() || name.front() == L' ' || name.back() == L'.' || name.back() == L' ' ||
-        name.find_first_of(L"<>:\"/\\|?*") != std::wstring_view::npos)
-        throw std::runtime_error("Invalid WebXR path component; parent paths (..) are not allowed");
+    if (name.empty()) throw std::runtime_error("A filename is required");
+    if (name == L"..") throw std::runtime_error("Parent paths (..) are not allowed");
+    if (name.front() == L' ' || name.back() == L' ')
+        throw std::runtime_error("A path component starts or ends with a space");
+    if (name.back() == L'.') throw std::runtime_error("A path component ends with a period");
+    if (name.find_first_of(L"<>:\"/\\|?*") != std::wstring_view::npos)
+        throw std::runtime_error("A path component contains an invalid Windows filename character");
     for (wchar_t c : name)
         if (c < 32) throw std::runtime_error("Invalid character in WebXR path");
     auto device = name.substr(0, name.find(L'.'));
@@ -97,7 +128,13 @@ private:
         Handle handle(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
                                   nullptr));
-        if (handle.value == INVALID_HANDLE_VALUE) throw windowsError("Cannot open WebXR directory");
+        if (handle.value == INVALID_HANDLE_VALUE) {
+            const DWORD error = GetLastError();
+            const auto message = windowsError("Cannot open WebXR directory", error);
+            if (!create && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND))
+                throw DirectoryNotFound(message.what());
+            throw message;
+        }
         BY_HANDLE_FILE_INFORMATION info{};
         if (!GetFileInformationByHandle(handle.value, &info)) throw windowsError("Cannot check WebXR directory");
         if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
@@ -130,35 +167,55 @@ std::wstring urlSegment(std::string_view name) {
 
 std::optional<Action> command(std::string_view line) {
     if (line.find_first_of("\r\n") != std::string_view::npos) return std::nullopt;
-    for (const auto& [prefix, kind] : {std::pair{runPrefix, Action::Kind::Open},
-                                      std::pair{mkdirPrefix, Action::Kind::MakeDirectory}}) {
-        if (line.substr(0, prefix.size()) == prefix)
-            return Action{kind, std::string(line.substr(prefix.size())), {}};
+    for (const auto& [name, kind] : {std::pair{"!z_https_run", Action::Kind::Open},
+                                    std::pair{"!z_mkdi_ad", Action::Kind::MakeDirectory}}) {
+        if (line == name) continue;
+        if (const auto path = commandArgument(line, name))
+            return Action{kind, std::string(unquotePath(*path)), {}};
     }
     return std::nullopt;
 }
 
-Reply::Reply(Display display) : display_(std::move(display)) {}
+std::string pathForLog(std::string_view path) {
+    constexpr char hex[] = "0123456789ABCDEF";
+    std::string result = "\"";
+    for (unsigned char c : path) {
+        if (c < 32 || c == 127 || c == '"') {
+            result += "\\x";
+            result += hex[c >> 4];
+            result += hex[c & 15];
+        } else {
+            result += static_cast<char>(c);
+        }
+    }
+    result += '"';
+    return result;
+}
+
+Reply::Reply(Display display, bool showCode) : display_(std::move(display)), showCode_(showCode) {}
 
 void Reply::line(std::string_view text) {
     auto tag = text;
     if (!tag.empty() && tag.back() == '\n') tag.remove_suffix(1);
     if (!tag.empty() && tag.back() == '\r') tag.remove_suffix(1);
+    trimTrailingSpace(tag);
 
     if (!filename_.empty()) {
-        if (tag == closing) {
+        if (tag == fileEnd) {
             actions_.push_back({Action::Kind::Save, std::move(filename_), std::move(body_)});
             filename_.clear();
             body_.clear();
-        } else body_.append(text);
+        } else {
+            body_.append(text);
+            if (showCode_) display_(std::string(text));
+        }
         return;
     }
     const auto first = tag.empty() ? '\0' : tag.front();
     const auto endFence = first == '`' || first == '~' ? tag.find_first_not_of(first) : 0;
     const auto fence = endFence == std::string_view::npos ? tag.size() : endFence;
     if (fenceLength_) {
-        if (first == fenceChar_ && fence >= fenceLength_ &&
-            tag.substr(fence).find_first_not_of(" \t") == std::string_view::npos)
+        if (first == fenceChar_ && fence >= fenceLength_ && fence == tag.size())
             fenceLength_ = 0;
         display_(std::string(text));
         return;
@@ -169,9 +226,18 @@ void Reply::line(std::string_view text) {
         display_(std::string(text));
         return;
     }
-    if (tag.size() > opening.size() + endOpening.size() && tag.substr(0, opening.size()) == opening &&
-        tag.substr(tag.size() - endOpening.size()) == endOpening) {
-        filename_ = tag.substr(opening.size(), tag.size() - opening.size() - endOpening.size());
+    if (const auto argument = commandArgument(tag, fileStart)) {
+        const auto path = unquotePath(*argument);
+        if (!path.empty() && path.find('"') == std::string_view::npos) {
+            filename_ = path;
+            return;
+        }
+        invalidFileCommand_ = true;
+        display_("\n[Error] WebXR save: Invalid file command " + pathForLog(tag) +
+                 ". Expected !z_textfileout path on its own line.\n");
+    } else if (tag == fileEnd) {
+        invalidFileCommand_ = true;
+        display_("\n[Error] WebXR save: !z_end_textfileout without a preceding !z_textfileout command.\n");
     } else if (auto cmd = command(tag)) actions_.push_back(std::move(*cmd));
     else display_(std::string(text));
 }
@@ -191,7 +257,8 @@ std::vector<Action> Reply::finish(bool completed) {
     if (!pending_.empty()) line(pending_);
     if (!completed) return {};
     if (!filename_.empty()) {
-        display_("\n[WebXR file output: missing closing tag; incomplete file skipped]\n");
+        display_("\n[Error] WebXR save " + pathForLog(filename_) +
+                 ": Missing !z_end_textfileout; incomplete file skipped.\n");
     }
     return std::move(actions_);
 }
@@ -303,10 +370,15 @@ std::wstring htmlUrlPath(const fs::path& root, const fs::path& relative) {
     const auto extension = relative.extension().wstring();
     if (!equalWindows(extension, L".html") && !equalWindows(extension, L".htm"))
         throw std::runtime_error("Only .html and .htm files can be opened");
-    const LockedDirectory parent(root, relative.parent_path(), false);
-    const auto file = attributes(parent.path() / relative.filename());
-    if (file == INVALID_FILE_ATTRIBUTES || (file & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
-        throw std::runtime_error("HTML file not found in the WebXR folder");
+    try {
+        const LockedDirectory parent(root, relative.parent_path(), false);
+        const auto file = attributes(parent.path() / relative.filename());
+        if (file == INVALID_FILE_ATTRIBUTES) throw HtmlFileNotFound{};
+        if (file & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+            throw std::runtime_error("HTML path must refer to an ordinary file in the WebXR folder");
+    } catch (const DirectoryNotFound&) {
+        throw HtmlFileNotFound{};
+    }
     std::wstring result;
     for (const auto& part : relative) {
         if (!result.empty()) result += L'/';

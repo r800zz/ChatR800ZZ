@@ -32,6 +32,7 @@
 #define IDC_ATTACH_FILES           127
 #define IDC_ATTACHED_FILES         128
 #define IDC_REMOVE_ATTACHMENT     129
+#define IDC_DISPLAY_CODE           130
 #define IDD_GGUF_DOWNLOAD          109
 #define IDC_GGUF_RECOMMENDATIONS   1400
 #define IDC_GGUF_DETAILS           1401

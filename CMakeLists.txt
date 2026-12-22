@@ -23,6 +23,7 @@ endif()
 add_executable(ChatR800ZZ WIN32
   src/main.cpp
   src/chat_attachments.cpp
+  src/unicode_ini.cpp
   src/llama_backend.cpp
   src/api_server.cpp
   src/api_tls.cpp

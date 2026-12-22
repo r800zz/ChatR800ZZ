@@ -27,6 +27,7 @@
 #include <openvino/genai/chat_history.hpp>
 #include "llama_backend.hpp"
 #include "webxr_output.hpp"
+#include "unicode_ini.hpp"
 #include "gguf_download.hpp"
 #include <filesystem>
 #include <fstream>
@@ -45,8 +46,10 @@
 #include <initguid.h>
 #include <dxcore.h>
 namespace fs=std::filesystem;
-static constexpr wchar_t version[] = L"0.6";
+static constexpr wchar_t version[] = L"0.7";
 static constexpr wchar_t webXrServerLabel[] = L"WebXR Server/PC Server";
+static constexpr wchar_t codingLabel[] = L"Coding (Save text to WebXR folder, open HTML)";
+static constexpr wchar_t displayCodeLabel[] = L"Display code";
 using namespace std::chrono;
 using ov::genai::LLMPipeline;
 using ov::genai::ChatHistory;
@@ -65,15 +68,26 @@ struct Job {
     std::string prompt;
     bool webOutput=false;
     std::vector<fs::path> attachments{};
+    bool displayCode=false;
 };
-struct Result { std::string text, status; bool done=false, loaded=false, failed=false; std::vector<webxr_output::Action> webActions; bool imageInput=false; };
+struct Result {
+    std::string text, status;
+    bool done=false, loaded=false, failed=false;
+    std::vector<webxr_output::Action> webActions;
+    bool imageInput=false, thinkingControl=false;
+    std::optional<steady_clock::time_point> lastOutput;
+};
+struct JobProgress {
+    steady_clock::time_point started;
+    std::optional<steady_clock::time_point> lastOutput;
+};
 static HWND wnd, pathBox, deviceBox, contextBox, reserveBox, tokensBox, systemBox, outputBox, inputBox, statusBox, browseBtn, loadBtn, saveBtn, sendBtn, clearBtn, stopBtn, resetBtn, singleBox;
 static HWND lPath,lDevice,lContext,lReserve,lTokens,lSystem,maxPromptHint;
-static HWND ggufDownloadBtn, historyBtn, webOutputBox;
+static HWND ggufDownloadBtn, historyBtn, webOutputBox, displayCodeBox;
 static HWND attachBtn, attachedFilesBox, removeAttachmentBtn;
 static std::vector<fs::path> attachments;
 static std::wstring submittedAttachmentPrompt;
-static bool imageInput=false, chatHasAttachments=false;
+static bool imageInput=false, chatHasAttachments=false, thinkingControl=false;
 static HWND settingsBox, websiteLink, channelLink, chatVrmLink, thinkingBox;
 static HFONT font, chatFont;
 static HWND fontSlider, fontLabel;
@@ -93,6 +107,7 @@ static std::atomic<bool> stopRequested{false};
 static Result updates;
 static Settings active;
 static Job::Kind activeJob=Job::Load;
+static std::optional<JobProgress> jobProgress;
 // 20261129 - Run API requests on the same resident worker, never on the network thread.
 using ApiTask=std::function<void(LLMPipeline*,LlamaBackend*,const Settings&)>;
 static ApiTask apiPending;
@@ -168,7 +183,7 @@ static void updateMaxPrompt(bool apply=false){
 static Settings readUI(){ Settings s; s.thinking=SendMessageW(thinkingBox,BM_GETCHECK,0,0)==BST_CHECKED; s.path=text(pathBox); s.fontPoints=(int)SendMessageW(fontSlider,TBM_GETPOS,0,0); s.device=selectedDevice(); s.system=text(systemBox); s.singleLine=SendMessageW(singleBox,BM_GETCHECK,0,0)==BST_CHECKED; s.context=number(contextBox,128,131072,"MAX_PROMPT_LEN"); s.reserve=number(reserveBox,1,32768,"MIN_RESPONSE_LEN"); s.tokens=number(tokensBox,1,32768,"Max new tokens"); if(s.device.empty()) throw std::runtime_error("Select an available device"); apiThinking.store(s.thinking);apiMaxOutput.store(s.tokens);return s; }
 // 20261128 - Save settings as a Unicode INI in LocalAppData.
 static std::wstring getIni(const wchar_t* key,const wchar_t* def){ std::vector<wchar_t> b(32768); GetPrivateProfileStringW(L"Chat",key,def,b.data(),(DWORD)b.size(),ini.c_str()); return b.data(); }
-static void save(const Settings& s){ if(ini.empty()) throw std::runtime_error("Settings directory unavailable"); if(!fs::exists(ini)){ std::ofstream f(ini,std::ios::binary); const unsigned char bom[]={0xff,0xfe}; f.write((const char*)bom,2); if(!f) throw std::runtime_error("Cannot create settings file"); } auto w=[&](const wchar_t* key,const std::wstring& val){if(!WritePrivateProfileStringW(L"Chat",key,val.c_str(),ini.c_str())) throw std::runtime_error("Cannot save settings");}; w(L"Model",s.path);w(L"Device",s.device);w(L"Context",std::to_wstring(s.context));w(L"Reserve",std::to_wstring(s.reserve));w(L"Tokens",std::to_wstring(s.tokens));w(L"System",s.system);w(L"SingleLine",s.singleLine?L"1":L"0");w(L"FontPoints",std::to_wstring(s.fontPoints));w(L"Thinking",s.thinking?L"1":L"0"); }
+static void save(const Settings& s){ ensureUnicodeIni(ini); auto w=[&](const wchar_t* key,const std::wstring& val){if(!WritePrivateProfileStringW(L"Chat",key,val.c_str(),ini.c_str())) throw std::runtime_error("Cannot save settings");}; w(L"Model",s.path);w(L"Device",s.device);w(L"Context",std::to_wstring(s.context));w(L"Reserve",std::to_wstring(s.reserve));w(L"Tokens",std::to_wstring(s.tokens));w(L"System",s.system);w(L"SingleLine",s.singleLine?L"1":L"0");w(L"FontPoints",std::to_wstring(s.fontPoints));w(L"Thinking",s.thinking?L"1":L"0"); }
 // 20261129 - Resize chat text without changing model state or transcript.
 static void applyChatFont(int points){points=std::clamp(points,10,36);HDC dc=GetDC(wnd);if(!dc)throw std::runtime_error("Cannot obtain display DPI");int height=-MulDiv(points,GetDeviceCaps(dc,LOGPIXELSY),72);ReleaseDC(wnd,dc);HFONT next=CreateFontW(height,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");if(!next)throw std::runtime_error("Cannot create chat font");for(HWND h:{inputBox,outputBox})SendMessageW(h,WM_SETFONT,(WPARAM)next,TRUE);if(chatFont)DeleteObject(chatFont);chatFont=next;put(fontLabel,L"Font size: "+std::to_wstring(points)+L" pt");SendMessageW(fontSlider,TBM_SETPOS,TRUE,points);}
 // 20261130 - Filter the cached device catalog without starting another discovery process.
@@ -208,7 +223,11 @@ static void restore(){
         appendLog(L"[Saved device unavailable; select a device before Load]");
 }
 static void publish(std::string s){std::lock_guard<std::mutex> lock(mx);updates.text+=s;}
-static void finish(bool ok,bool hasModel,std::string status,std::vector<webxr_output::Action> webActions={},bool acceptsImages=false){
+static void recordModelOutput(){
+    std::lock_guard<std::mutex> lock(mx);
+    updates.lastOutput=steady_clock::now();
+}
+static void finish(bool ok,bool hasModel,std::string status,std::vector<webxr_output::Action> webActions={},bool acceptsImages=false,bool acceptsThinking=false){
     std::lock_guard<std::mutex> lock(mx);
     updates.done=true;
     updates.loaded=hasModel;
@@ -216,19 +235,26 @@ static void finish(bool ok,bool hasModel,std::string status,std::vector<webxr_ou
     updates.status=std::move(status);
     updates.webActions=std::move(webActions);
     updates.imageInput=acceptsImages;
+    updates.thinkingControl=acceptsThinking;
 }
-// 20261129 - Apply Qwen3 hybrid thinking commands only to identifiable compatible models.
-static std::string effectiveSystem(const Settings& loadedSettings, bool thinking){
+// Older Qwen3 variants can also accept the original prompt-level switch.
+static bool supportsLegacyThinking(const Settings& loadedSettings){
     fs::path model(loadedSettings.path);
     auto name=model.extension()==L".xml"?model.parent_path().filename().wstring():model.stem().wstring();
     for(auto& c:name) if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
-    auto result=utf8(loadedSettings.system);
-    const bool hybrid=name.rfind(L"qwen3-",0)==0 &&
+    return name.rfind(L"qwen3-",0)==0 &&
         name.find(L"2507")==std::wstring::npos && name.find(L"instruct")==std::wstring::npos &&
         name.find(L"thinking")==std::wstring::npos && name.find(L"coder")==std::wstring::npos &&
         name.find(L"vl")==std::wstring::npos && name.find(L"embedding")==std::wstring::npos &&
         name.find(L"reranker")==std::wstring::npos && name.find(L"next")==std::wstring::npos;
-    if(hybrid){if(!result.empty())result+="\n";result+=thinking?"/think":"/no_think";}
+}
+
+static std::string effectiveSystem(const Settings& loadedSettings,bool thinking,const LlamaBackend* llama){
+    auto result=utf8(loadedSettings.system);
+    if((!llama||!llama->supportsThinkingToggle())&&supportsLegacyThinking(loadedSettings)){
+        if(!result.empty())result+="\n";
+        result+=thinking?"/think":"/no_think";
+    }
     return result;
 }
 // 20261129 - Text-only OpenAI Chat Completions; client history is independent of GUI history.
@@ -272,14 +298,15 @@ static void serveApi(const std::string& route,const ovapi::Json& request,ovapi::
     if(messages.back()["role"]!="user")throw E(400,"The last message must have role user");
     // Preserve external system instructions; use the GUI default only if none was supplied.
     Settings apiSettings=s;if(hasSystem)apiSettings.system=wide(messages[systemIndex]["content"].get<std::string>());
-    const auto system=effectiveSystem(apiSettings,apiThinking.load());
+    const bool thinking=apiThinking.load();
+    const auto system=effectiveSystem(apiSettings,thinking,llama);
     if(hasSystem)messages[systemIndex]["content"]=system;
     else if(!system.empty())messages.insert(messages.begin(),J{{"role","system"},{"content",system}});
     if(llama){
         J body={{"messages",messages},{"stream",stream},{"max_tokens",limit},{"temperature",temp},{"top_p",topP},{"top_k",20},{"repeat_penalty",1.1}};
         if(stream&&includeUsage)body["stream_options"]={{"include_usage",true}};
         try{
-            auto result=llama->apiChat(body.dump(),promptLimit,stop,
+            auto result=llama->apiChat(body.dump(),promptLimit,thinking,stop,
                 [&](std::string part){if(!response.started())response.beginStream();response.event(J::parse(part));},
                 [&](std::string message){apiServer.logRequest(std::move(message));});
             if(stream){if(!response.started())response.beginStream();response.endStream();}else response.json(200,J::parse(result));
@@ -340,55 +367,69 @@ static void dispatchApi(const std::string& route,const ovapi::Json& request,ovap
 // 20261128 - One resident worker owns the pipeline and chat history.
 static void runWorker(){ std::unique_ptr<LLMPipeline> pipe; std::unique_ptr<LlamaBackend> llama; LlamaBackend::Turns turns; Settings s; while(true){ Job j; {std::unique_lock<std::mutex> lock(mx);cv.wait(lock,[]{return queued||static_cast<bool>(apiPending);});if(!queued){auto task=std::move(apiPending);apiPending={};lock.unlock();task(pipe.get(),llama.get(),s);continue;}j=std::move(pending);queued=false;} if(j.kind==Job::Quit)break; try { if(j.kind==Job::Load){ pipe.reset();llama.reset();turns.clear();s=j.s; fs::path p(s.path); // 20261129 - Accept a GGUF file directly or a complete OpenVINO IR directory.
  if(s.path.empty())throw std::runtime_error("Select a model file using Browse first");
- if(!fs::is_regular_file(p))throw std::runtime_error("Model file not found: "+utf8(p.wstring()));
  const auto ext=p.extension().wstring();
  const bool gguf=CompareStringOrdinal(ext.c_str(),-1,L".gguf",-1,TRUE)==CSTR_EQUAL;
+ const auto deviceName=utf8(s.device);
+ const auto loading="[Loading "+utf8(s.path)+" on "+deviceName+"]\n";
+ if(gguf)publish("[llama.cpp + "+utf8(engineName(s.device))+": "+deviceName+"]\n"+loading);
+ else publish(loading);
+ if(!fs::is_regular_file(p))throw std::runtime_error("Model file not found: "+utf8(p.wstring()));
  // 20261129 - Select the resident engine by file extension; no automatic CPU fallback.
- if(gguf){const auto& device=s.device;publish("[llama.cpp + "+utf8(engineName(device))+": "+utf8(device)+"]\n");llama=std::make_unique<LlamaBackend>(p, device, s.context, s.reserve, stopRequested);effectiveMaxPrompt.store(s.context);const bool vision=llama->supportsImages();finish(true,true,"Model loaded: "+utf8(p.filename().wstring())+(vision?" (image input enabled)":""),{},vision);continue;}
+ if(gguf){const auto& device=s.device;llama=std::make_unique<LlamaBackend>(p, device, s.context, s.reserve, stopRequested);effectiveMaxPrompt.store(s.context);const bool vision=llama->supportsImages();finish(true,true,"Model loaded: "+utf8(p.filename().wstring())+(vision?" (image input enabled)":""),{},vision,llama->supportsThinkingToggle()||supportsLegacyThinking(s));continue;}
  if(nativeGpu(s.device))throw std::runtime_error("CUDA/Vulkan devices require a GGUF model. Select an OpenVINO device for XML models.");
  auto dir=p.parent_path();
  if(p.filename()!=L"openvino_model.xml")throw std::runtime_error("Select openvino_model.xml or a .gguf model file"); for(auto name:{L"openvino_model.bin",L"openvino_tokenizer.xml",L"openvino_tokenizer.bin",L"openvino_detokenizer.xml",L"openvino_detokenizer.bin"}) if(!fs::is_regular_file(dir/name))throw std::runtime_error("Missing model file: "+utf8(name)); ov::AnyMap props={{"LOG_LEVEL",std::string("LOG_ERROR")}}; if(s.device==L"NPU"){props["MAX_PROMPT_LEN"]=s.context;props["MIN_RESPONSE_LEN"]=s.reserve;}
- pipe=std::make_unique<LLMPipeline>(dir,utf8(s.device),props); effectiveMaxPrompt.store(s.context);finish(true,true,"Model loaded: "+utf8(dir.filename().wstring())); }
+ pipe=std::make_unique<LLMPipeline>(dir,utf8(s.device),props); effectiveMaxPrompt.store(s.context);finish(true,true,"Model loaded: "+utf8(dir.filename().wstring()),{},false,supportsLegacyThinking(s)); }
  else if(j.kind==Job::Reset){pipe.reset();llama.reset();turns.clear();finish(true,false,"Settings reset - select a model using Browse");}
  else if(j.kind==Job::Clear){turns.clear();finish(true,!!pipe||(llama&&llama->alive()),"New conversation");}
  else if(j.kind==Job::Ask){
  auto message=chat_attachments::read(std::move(j.prompt),j.attachments);
- auto system=effectiveSystem(s,j.s.thinking);
+ auto system=effectiveSystem(s,j.s.thinking,llama.get());
  if(j.webOutput){
     system+=R"(
 
-When asked to save a file, replace the example filename and content below:
+To save a text file, put !z_textfileout followed by the file path on its own line.
+Write the file contents on the following lines. Finish with !z_end_textfileout on its own line.
+For example:
 
-<z_textfileout name="site/example.html">
+!z_textfileout site/example.html
 <p>Example file content</p>
-</z_textfileout>
+!z_end_textfileout
 
+Start each command with ! as the first character of the line. Use plain command lines outside Markdown fences and put no Markdown fences around the file contents. File paths can be enclosed in double quotes.
 Use paths within the WebXR output folder. Parent folders for saved files are created automatically.
-When asked to create a directory, write this on its own line:
+To create a directory, write:
 !z_mkdi_ad site/assets
-Only when asked to open an HTML page, write this on its own line after saving it or for an existing file:
+To open an HTML file when asked, write this after !z_end_textfileout or use it for an existing file:
 !z_https_run site/example.html
-Use .html or .htm for that command. Put tags and commands at column one, outside Markdown fences.
-Answer normally for other requests.)";
+Use .html or .htm for the open command. Answer normally for other requests.)";
  }
  const auto start=steady_clock::now();
- webxr_output::Reply webReply(publish);
+ webxr_output::Reply webReply(publish,j.displayCode);
  const auto displayAnswer=[&](std::string chunk){
     if(j.webOutput)webReply.append(chunk);
     else publish(std::move(chunk));
  };
- const auto completeAnswer=[&](const std::string& answer){
+ const auto completeAnswer=[&](const std::string& answer,bool outputLimitReached,
+                               std::optional<std::size_t> outputTokens){
     if(answer.find_first_not_of(" \t\r\n\v\f")!=std::string::npos)
         turns.push_back({std::move(message.text),answer,std::move(message.images)});
     const bool stopped=stopRequested.load();
     auto actions=webReply.finish(!stopped);
-    publish("\n\n");
+    const char* status="Generation complete";
+    if(stopped)status="Generation stopped by user";
+    else if(outputLimitReached)status="Generation ended: output token limit reached";
+    else if(webReply.hasIncompleteFile())status="Generation ended: incomplete file skipped";
+    else if(webReply.hasInvalidFileCommand())status="Generation ended: file output command error";
+    std::string completionStatus=status;
+    if(outputTokens)completionStatus+=" | Output: "+std::to_string(*outputTokens)+" tokens";
+    publish("\n\n["+completionStatus+"]\n\n");
     const auto ms=duration_cast<milliseconds>(steady_clock::now()-start).count();
-    finish(true,true,std::string(stopped?"Stopped":"Completed")+" - "+std::to_string(ms)+" ms",std::move(actions));
+    finish(true,true,std::string(status)+" - "+std::to_string(ms)+" ms",std::move(actions));
  };
  if(llama){
-    const auto answer=llama->generate(system,turns,message.text,message.images,j.s.context,j.s.tokens,j.s.thinking,stopRequested,publish,displayAnswer);
-    completeAnswer(answer);
+    const auto generation=llama->generate(system,turns,message.text,message.images,j.s.context,j.s.tokens,j.s.thinking,stopRequested,publish,displayAnswer,recordModelOutput);
+    completeAnswer(generation.text,generation.outputLimitReached,generation.outputTokens);
     continue;
  }
  if(!pipe)throw std::runtime_error("Load a model first");
@@ -425,7 +466,14 @@ Answer normally for other requests.)";
  config.repetition_penalty=1.1f; config.temperature=0.7f; config.top_p=0.9f; config.top_k=20; std::string streamed; // 20261128 - Suppress leading whitespace-only chunks and validate the final decoded answer.
  bool visible=false; size_t chunks=0;
  auto hasText=[](const std::string& value){return value.find_first_not_of(" \t\r\n\v\f")!=std::string::npos;};
- auto streamer=[&](std::string chunk){++chunks;streamed+=chunk;if(visible){displayAnswer(chunk);}else if(hasText(streamed)){visible=true;displayAnswer(streamed);}return stopRequested.load()?ov::genai::StreamingStatus::STOP:ov::genai::StreamingStatus::RUNNING;};
+ auto streamer=[&](std::string chunk){
+    ++chunks;
+    if(!chunk.empty())recordModelOutput();
+    streamed+=chunk;
+    if(visible)displayAnswer(chunk);
+    else if(hasText(streamed)){visible=true;displayAnswer(streamed);}
+    return stopRequested.load()?ov::genai::StreamingStatus::STOP:ov::genai::StreamingStatus::RUNNING;
+ };
  auto r=pipe->generate(h,config,ov::genai::StreamerVariant{streamer});
  const std::string decoded=r.texts.empty()?std::string{}:r.texts.front();
  std::string answer=hasText(decoded)?decoded:streamed;
@@ -434,12 +482,13 @@ Answer normally for other requests.)";
  else if(visible&&hasText(decoded)&&decoded!=streamed){
     if(decoded.compare(0,streamed.size(),streamed)==0)displayAnswer(decoded.substr(streamed.size()));
     else {
-        if(j.webOutput)webReply=webxr_output::Reply(publish);
+        if(j.webOutput)webReply=webxr_output::Reply(publish,j.displayCode);
         publish("\n[Final decoded response]\n");
         displayAnswer(decoded);
     }
  }
- completeAnswer(answer); }
+ const auto outputTokens=r.perf_metrics.get_num_generated_tokens();
+ completeAnswer(answer,outputTokens>=config.max_new_tokens,outputTokens); }
  }catch(const std::exception& e){finish(false,!!pipe||(llama&&llama->alive()),e.what());}catch(...){finish(false,!!pipe||(llama&&llama->alive()),"Unknown inference error");} } }
 // 20261129 - API settings are independent of model settings and never enable networking at startup.
 // 20261130 - Enumerate active private IPv4 addresses, and display all usable LAN URLs.
@@ -492,7 +541,7 @@ static fs::path defaultWebXrFolder(){
     return ini.empty()?fs::path{}:ini.parent_path()/L"webxr";
 }
 static void saveWebXrSettings(){
-    if(ini.empty())throw std::runtime_error("Settings directory unavailable");
+    ensureUnicodeIni(ini);
     const auto port=number(webXrPortBox,1,65535,"WebXR port");
     if(!WritePrivateProfileStringW(L"Chat",L"WebXrPort",std::to_wstring(port).c_str(),ini.c_str())||
        !WritePrivateProfileStringW(L"Chat",L"WebXrIp",text(webXrIpBox).c_str(),ini.c_str())||
@@ -534,7 +583,7 @@ static bool validApiKey(const std::wstring& key){
         std::none_of(key.begin(),key.end(),[](wchar_t c){return c<=32||c>=127;});
 }
 static void saveApiSettings(){
-    if(ini.empty())throw std::runtime_error("Settings directory unavailable");
+    ensureUnicodeIni(ini);
     const auto port=number(apiPortBox,1,65535,"API port");
     const auto key=text(apiKeyBox);
     const bool requireKey=!skipsApiChecks();
@@ -639,13 +688,59 @@ static void pollServer(ovapi::Server& server,HWND box,bool& stopping,bool webXr)
     }
 }
 
-static void refresh(){for(HWND h:{pathBox,deviceBox,contextBox,reserveBox,systemBox,browseBtn,ggufDownloadBtn,historyBtn,webOutputBox,loadBtn,saveBtn,clearBtn,tokensBox,resetBtn,singleBox,thinkingBox})EnableWindow(h,!busy&&!closing); EnableWindow(loadBtn,!busy&&!closing&&!devices.empty()); EnableWindow(sendBtn,!busy&&!closing&&(loaded||SendMessageW(webOutputBox,BM_GETCHECK,0,0)==BST_CHECKED));EnableWindow(stopBtn,busy&&generating&&!closing);
+static void refresh(){for(HWND h:{pathBox,deviceBox,contextBox,reserveBox,systemBox,browseBtn,ggufDownloadBtn,historyBtn,webOutputBox,loadBtn,saveBtn,clearBtn,tokensBox,resetBtn,singleBox})EnableWindow(h,!busy&&!closing);
+    const bool canToggleThinking=!loaded||thinkingControl;
+    EnableWindow(thinkingBox,!busy&&!closing&&canToggleThinking);
+    put(thinkingBox,canToggleThinking?L"Thinking":L"Thinking (N/A)");
+    const bool coding=SendMessageW(webOutputBox,BM_GETCHECK,0,0)==BST_CHECKED;
+    EnableWindow(loadBtn,!busy&&!closing&&!devices.empty());
+    EnableWindow(sendBtn,!busy&&!closing&&(loaded||coding));
+    EnableWindow(displayCodeBox,!busy&&!closing&&coding);
+    EnableWindow(stopBtn,busy&&generating&&!closing);
     EnableWindow(attachBtn,!busy&&!closing);
     EnableWindow(attachedFilesBox,!busy&&!closing&&!attachments.empty());
     EnableWindow(removeAttachmentBtn,!busy&&!closing&&!attachments.empty());
     refreshApi();
 }
-static void submit(Job j){stopRequested=false;activeJob=j.kind;busy=true;generating=j.kind==Job::Ask;{std::lock_guard<std::mutex> lock(mx);pending=std::move(j);queued=true;updates={};}cv.notify_one();refresh();}
+static void updateJobStatus(){
+    if(!jobProgress||closing)return;
+    constexpr wchar_t spinner[]=L"-/|\\";
+    const auto now=steady_clock::now();
+    const auto elapsed=now-jobProgress->started;
+    const auto frame=(duration_cast<milliseconds>(elapsed).count()/250)%4;
+    const auto elapsedSeconds=duration_cast<seconds>(elapsed).count();
+    const auto remainder=elapsedSeconds%60;
+    std::wstring status=generating
+        ? (stopRequested.load()?L"Stopping generation ":L"Generating ")
+        : L"Loading model ";
+    status+=spinner[frame];
+    status+=L"  "+std::to_wstring(elapsedSeconds/60)+L":"+
+        (remainder<10?L"0":L"")+std::to_wstring(remainder)+L" elapsed";
+    if(generating){
+        if(jobProgress->lastOutput)
+            status+=L"  |  Last output "+std::to_wstring(duration_cast<seconds>(now-*jobProgress->lastOutput).count())+L" s ago";
+        else status+=L"  |  Waiting for first output";
+    }
+    if(text(statusBox)!=status)put(statusBox,status);
+}
+
+static void submit(Job j){
+    stopRequested=false;
+    activeJob=j.kind;
+    busy=true;
+    generating=j.kind==Job::Ask;
+    jobProgress.reset();
+    if(generating||j.kind==Job::Load)jobProgress=JobProgress{steady_clock::now(),std::nullopt};
+    {
+        std::lock_guard<std::mutex> lock(mx);
+        pending=std::move(j);
+        queued=true;
+        updates={};
+    }
+    cv.notify_one();
+    refresh();
+    updateJobStatus();
+}
 static void loadSelectedModel(){
     if(busy||closing)return;
     auto settings=readUI();
@@ -655,8 +750,6 @@ static void loadSelectedModel(){
     imageInput=false;
     chatHasAttachments=false;
     updateMaxPrompt();
-    appendLog(L"[Loading "+settings.path+L" on "+settings.device+L"]");
-    put(statusBox,L"Loading model...");
     submit({Job::Load,settings,{}});
 }
 using ModelHistory = std::vector<std::wstring>;
@@ -886,12 +979,18 @@ static void layout(int w,int h){
     TEXTMETRICW metrics{};
     int fontHeight=14;
     int serverLabelWidth=165;
+    int codingWidth=255, displayCodeWidth=100;
     if(auto dc=GetDC(wnd)){
         const auto previous=SelectObject(dc,font);
         if(GetTextMetricsW(dc,&metrics))fontHeight=metrics.tmHeight;
         SIZE serverLabelSize{};
         if(GetTextExtentPoint32W(dc,webXrServerLabel,lstrlenW(webXrServerLabel),&serverLabelSize))
             serverLabelWidth=std::max(serverLabelWidth,static_cast<int>(serverLabelSize.cx)+24);
+        SIZE labelSize{};
+        if(GetTextExtentPoint32W(dc,codingLabel,lstrlenW(codingLabel),&labelSize))
+            codingWidth=labelSize.cx+28;
+        if(GetTextExtentPoint32W(dc,displayCodeLabel,lstrlenW(displayCodeLabel),&labelSize))
+            displayCodeWidth=labelSize.cx+28;
         if(previous)SelectObject(dc,previous);
         ReleaseDC(wnd,dc);
     }
@@ -949,8 +1048,10 @@ static void layout(int w,int h){
     const int chatToolsY=inputDivider.top-rowStep;
     place(outputBox,12,outputY,w-24,chatToolsY-outputY-3);
     place(singleBox,12,chatToolsY,150,lineHeight);place(fontLabel,170,chatToolsY+2,120,fontHeight+1);
-    place(fontSlider,295,chatToolsY,220,lineHeight);
-    place(webOutputBox,525,chatToolsY,w-537,lineHeight);
+    const int codingX=std::min(525,w-12-codingWidth-8-displayCodeWidth);
+    place(fontSlider,295,chatToolsY,codingX-305,lineHeight);
+    place(webOutputBox,codingX,chatToolsY,codingWidth,lineHeight);
+    place(displayCodeBox,codingX+codingWidth+8,chatToolsY,displayCodeWidth,lineHeight);
     place(inputBox,12,inputY,w-124,inputHeight);
     place(sendBtn,w-100,inputY,88,lineHeight);place(stopBtn,w-100,inputY+rowStep,88,lineHeight);
     place(attachBtn,12,attachmentsY,110,lineHeight);
@@ -1011,7 +1112,7 @@ static INT_PTR CALLBACK fileConflictProc(HWND dialog,UINT message,WPARAM wp,LPAR
     return TRUE;
 }
 
-static fs::path saveWebFile(const fs::path& root,fs::path file,std::string_view content){
+static fs::path saveWebFile(const fs::path& root,fs::path& file,std::string_view content){
     while(!webxr_output::save(root,file,content)){
         FileConflict conflict{root,file,webxr_output::availableName(root,file),{}};
         const auto choice=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_WEBXR_FILE_CONFLICT),
@@ -1039,18 +1140,27 @@ static std::wstring webPreviewBase(const fs::path& root){
     return L"http://127.0.0.1:"+std::to_wstring(localPreviewPort)+L"/";
 }
 
-static void applyWebActions(const fs::path& root,const std::vector<webxr_output::Action>& actions){
+static std::wstring webActionTarget(const webxr_output::Action& action){
+    const wchar_t* operation=L"open HTML";
+    if(action.kind==webxr_output::Action::Kind::Save)operation=L"save";
+    else if(action.kind==webxr_output::Action::Kind::MakeDirectory)operation=L"create directory";
+    return std::wstring(L"WebXR ")+operation+L" "+wide(webxr_output::pathForLog(action.name));
+}
+
+static void applyWebActions(const fs::path& root,const std::vector<webxr_output::Action>& actions,bool generatedReply){
     std::vector<std::pair<fs::path,fs::path>> saves;
     for(const auto& action:actions){
         if(closing)break;
+        fs::path name, target;
         try{
-            const auto name=webxr_output::relativePath(root,action.name);
+            name=webxr_output::relativePath(root,action.name);
+            target=name;
             if(action.kind==webxr_output::Action::Kind::MakeDirectory){
                 webxr_output::makeDirectories(root,name);
                 appendLog(L"[Directory ready: "+(root/name).wstring()+L"]");
             }else if(action.kind==webxr_output::Action::Kind::Save){
                 saves.emplace_back(name,fs::path{});
-                const auto file=saveWebFile(root,name,action.text);
+                const auto file=saveWebFile(root,target,action.text);
                 if(file.empty())appendLog(L"[Save cancelled: "+name.wstring()+L"]");
                 else {
                     saves.back().second=file;
@@ -1061,15 +1171,29 @@ static void applyWebActions(const fs::path& root,const std::vector<webxr_output:
                     return CompareStringOrdinal(name.c_str(),-1,saved.first.c_str(),-1,TRUE)==CSTR_EQUAL;
                 });
                 if(previous!=saves.rend()&&previous->second.empty()){
-                    appendLog(L"[HTML not opened because its save did not complete]");
+                    appendLog(L"["+webActionTarget(action)+L": save did not complete]");
                     continue;
                 }
-                const auto& target=previous==saves.rend()?name:previous->second;
-                const auto url=webPreviewBase(root)+webxr_output::htmlUrlPath(root,target);
+                if(previous!=saves.rend())target=previous->second;
+                std::wstring urlPath;
+                try{
+                    urlPath=webxr_output::htmlUrlPath(root,target);
+                }catch(const webxr_output::HtmlFileNotFound& e){
+                    if(generatedReply&&previous==saves.rend())
+                        throw std::runtime_error(std::string(e.what())+
+                            ". No save command for this file was recognized in this reply.");
+                    throw;
+                }
+                const auto url=webPreviewBase(root)+urlPath;
                 openLink(url.c_str());
                 appendLog(L"[Opened "+url+L"]");
             }
-        }catch(const std::exception& e){report(L"WebXR file output: "+wide(e.what()));}
+        }catch(const std::exception& e){
+            auto targetLabel=webActionTarget(action);
+            if(target!=name&&!target.empty())
+                targetLabel+=L" (selected path "+wide(webxr_output::pathForLog(target.u8string()))+L")";
+            report(targetLabel+L": "+wide(e.what()));
+        }
     }
 }
 
@@ -1082,9 +1206,13 @@ static void sendChat(){
     const bool webOutput=SendMessageW(webOutputBox,BM_GETCHECK,0,0)==BST_CHECKED;
     if(webOutput&&attachments.empty()){
         if(auto action=webxr_output::command(prompt)){
-            const auto root=webXrFolder();
-            put(inputBox,L"");
-            applyWebActions(root,{std::move(*action)});
+            try{
+                const auto root=webXrFolder();
+                put(inputBox,L"");
+                applyWebActions(root,{*action},false);
+            }catch(const std::exception& e){
+                report(webActionTarget(*action)+L": "+wide(e.what()));
+            }
             return;
         }
     }
@@ -1103,8 +1231,8 @@ static void sendChat(){
     append(transcript+L"\nAI: ");
     if(attachments.empty())put(inputBox,L"");
     else submittedAttachmentPrompt=q;
-    put(statusBox,L"Generating...");
-    submit({Job::Ask,settings,std::move(prompt),webOutput,attachments});
+    const bool displayCode=webOutput&&SendMessageW(displayCodeBox,BM_GETCHECK,0,0)==BST_CHECKED;
+    submit({Job::Ask,settings,std::move(prompt),webOutput,attachments,displayCode});
 }
 
 // 20261130 - List all supported backend/device pairs independently, with explicit labels.
@@ -1203,11 +1331,12 @@ static void createUI(){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);maxPromptHin
     webXrAppWindowButton=control(L"BUTTON",L"PC Window Server...",WS_TABSTOP,124);
     webXrBrowserButton=control(L"BUTTON",L"PC Browser Server...",WS_TABSTOP,123);
     webXrCertificateButton=control(L"BUTTON",L"Certificate folder",WS_TABSTOP,119);
-    webOutputBox=control(L"BUTTON",L"Coding (Save text to WebXR folder, open HTML)",BS_AUTOCHECKBOX|WS_TABSTOP,126);
+    webOutputBox=control(L"BUTTON",codingLabel,BS_AUTOCHECKBOX|WS_TABSTOP,126);
+    displayCodeBox=control(L"BUTTON",displayCodeLabel,BS_AUTOCHECKBOX|WS_TABSTOP,IDC_DISPLAY_CODE);
     lPath=control(L"STATIC",L"Model file",0);pathBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);historyBtn=control(L"BUTTON",L"History",WS_TABSTOP,IDC_MODEL_HISTORY);browseBtn=control(L"BUTTON",L"Browse...",WS_TABSTOP,101);ggufDownloadBtn=control(L"BUTTON",L"Download GGUF...",WS_TABSTOP,116);loadBtn=control(L"BUTTON",L"Load",WS_TABSTOP,102);lDevice=control(L"STATIC",L"Device",0);deviceBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);lContext=control(L"STATIC",L"Max prompt",0);contextBox=control(L"EDIT",std::to_wstring(defaultMaxPrompt).c_str(),ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lReserve=control(L"STATIC",L"Min response",0);reserveBox=control(L"EDIT",std::to_wstring(defaultMinResponse).c_str(),ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lTokens=control(L"STATIC",L"Max output",0);tokensBox=control(L"EDIT",std::to_wstring(defaultMaxOutput).c_str(),ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);saveBtn=control(L"BUTTON",L"Save",WS_TABSTOP,103);lSystem=control(L"STATIC",L"System prompt",0);systemBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE); outputBox=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);inputBox=control(L"EDIT",L"",ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(outputBox,EM_SETLIMITTEXT,0x7ffffffe,0);SendMessageW(inputBox,EM_SETLIMITTEXT,1000000,0);attachBtn=control(L"BUTTON",L"Attach files...",WS_TABSTOP,IDC_ATTACH_FILES);
     attachedFilesBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,IDC_ATTACHED_FILES);
     removeAttachmentBtn=control(L"BUTTON",L"Remove",WS_TABSTOP,IDC_REMOVE_ATTACHMENT);
-    sendBtn=control(L"BUTTON",L"Send",WS_TABSTOP,104);stopBtn=control(L"BUTTON",L"Stop",WS_TABSTOP,105);clearBtn=control(L"BUTTON",L"New chat",WS_TABSTOP,106);resetBtn=control(L"BUTTON",L"Reset settings",WS_TABSTOP,107);singleBox=control(L"BUTTON",L"Single line",BS_AUTOCHECKBOX|WS_TABSTOP,108);statusBox=control(L"STATIC",L"Select a model file to load",SS_LEFT);fontLabel=control(L"STATIC",L"Font size: 16 pt",SS_LEFT);fontSlider=control(TRACKBAR_CLASSW,L"",TBS_AUTOTICKS|WS_TABSTOP,109);SendMessageW(fontSlider,TBM_SETRANGE,TRUE,MAKELPARAM(10,36));SendMessageW(fontSlider,TBM_SETTICFREQ,2,0);try{PWSTR p=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&p)))throw std::runtime_error("Cannot locate LocalAppData");fs::path d(p);CoTaskMemFree(p);auto legacy=d/L"OVChat"/L"settings.ini";d/=L"ChatR800ZZ";fs::create_directories(d);ini=d/L"settings.ini";if(!fs::exists(ini)&&fs::is_regular_file(legacy))fs::copy_file(legacy,ini);}catch(const std::exception& e){report(wide(e.what()));} enumerateDevices(); if(!ini.empty())restore();else {put(pathBox,defaultModel());applyChatFont(16);populateDevices(L"");}restoreApiSettings();showAttachments();worker=std::thread(runWorker);
+    sendBtn=control(L"BUTTON",L"Send",WS_TABSTOP,104);stopBtn=control(L"BUTTON",L"Stop",WS_TABSTOP,105);clearBtn=control(L"BUTTON",L"New chat",WS_TABSTOP,106);resetBtn=control(L"BUTTON",L"Reset settings",WS_TABSTOP,107);singleBox=control(L"BUTTON",L"Single line",BS_AUTOCHECKBOX|WS_TABSTOP,108);statusBox=control(L"STATIC",L"Select a model file to load",SS_LEFT);fontLabel=control(L"STATIC",L"Font size: 16 pt",SS_LEFT);fontSlider=control(TRACKBAR_CLASSW,L"",TBS_AUTOTICKS|WS_TABSTOP,109);SendMessageW(fontSlider,TBM_SETRANGE,TRUE,MAKELPARAM(10,36));SendMessageW(fontSlider,TBM_SETTICFREQ,2,0);try{PWSTR p=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&p)))throw std::runtime_error("Cannot locate LocalAppData");fs::path d(p);CoTaskMemFree(p);auto legacy=d/L"OVChat"/L"settings.ini";d/=L"ChatR800ZZ";fs::create_directories(d);const auto settingsPath=d/L"settings.ini";ensureUnicodeIni(settingsPath,legacy);ini=settingsPath;}catch(const std::exception& e){report(wide(e.what()));} enumerateDevices(); if(!ini.empty())restore();else {put(pathBox,defaultModel());applyChatFont(16);populateDevices(L"");}restoreApiSettings();showAttachments();worker=std::thread(runWorker);
     SetTimer(wnd,1,50,nullptr);refresh();}
 static void closeWindow(){if(!closing){try{save(readUI());saveApiSettings();saveWebXrSettings();}catch(const std::exception& e){report(wide(e.what()));}closing=true;stopRequested=true;stopServers();refresh();}if(busy||anyServerRunning()){put(statusBox,L"Waiting for current inference operation to finish...");return;} {std::lock_guard<std::mutex> lock(mx);pending.kind=Job::Quit;queued=true;}cv.notify_one();if(worker.joinable())worker.join();DestroyWindow(wnd);}
 static LRESULT drawLoadButton(const NMCUSTOMDRAW& draw) {
@@ -1314,7 +1443,7 @@ case WM_HSCROLL:if((HWND)lp==fontSlider){applyChatFont((int)SendMessageW(fontSli
     }break;}case WM_COMMAND:if(contextBox&&(HWND)lp==contextBox&&(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==EN_KILLFOCUS)){updateMaxPrompt(HIWORD(wp)==EN_KILLFOCUS);return 0;}if(HIWORD(wp)==EN_CHANGE&&pathBox&&(HWND)lp==pathBox&&deviceBox){auto previous=selectedDevice();populateDevices(previous);return 0;}if(webXrUrlBox&&((HIWORD(wp)==EN_CHANGE&&((HWND)lp==apiPortBox||(HWND)lp==webXrPortBox))||(HIWORD(wp)==CBN_SELCHANGE&&(HWND)lp==webXrIpBox))){updateServerUrls();return 0;}if(HIWORD(wp)!=BN_CLICKED)break;switch(LOWORD(wp)){case 101:if(!busy)browse();break;case 116:if(!busy)downloadGguf();break;case IDC_MODEL_HISTORY:if(!busy&&!closing)showModelHistory();break;case 102:loadSelectedModel();break;case 103:if(!busy){save(readUI());saveApiSettings();saveWebXrSettings();put(statusBox,L"Settings saved");}break;case 104:sendChat();break;
 case IDC_ATTACH_FILES:if(!busy&&!closing)attachFiles();break;
 case IDC_REMOVE_ATTACHMENT:if(!busy&&!closing)removeAttachment();break;
-case 126:refresh();break;case 105:if(busy){stopRequested=true;put(statusBox,L"Stop requested (generation only)");}break;case 106:if(!busy){put(outputBox,L"");attachments.clear();chatHasAttachments=false;showAttachments();submit({Job::Clear,{},{}});}break;
+case 126:refresh();break;case 105:if(busy&&generating){stopRequested=true;updateJobStatus();}break;case 106:if(!busy){put(outputBox,L"");attachments.clear();chatHasAttachments=false;showAttachments();submit({Job::Clear,{},{}});}break;
 // 20261128 - Reset persisted settings; require explicit Load before further generation.
 case 107:if(!busy){Settings defaults;defaults.path=defaultModel();put(pathBox,defaults.path);populateDevices(L"");defaults.device=selectedDevice();save(defaults);applyChatFont(defaults.fontPoints);put(contextBox,std::to_wstring(defaults.context));put(reserveBox,std::to_wstring(defaults.reserve));put(tokensBox,std::to_wstring(defaults.tokens));put(systemBox,L"");SendMessageW(singleBox,BM_SETCHECK,BST_UNCHECKED,0);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);apiThinking=false;apiMaxOutput=defaults.tokens;stopServers();put(apiPortBox,L"8080");put(webXrPortBox,L"8443");selectWebXrIp(L"");put(webXrFolderBox,defaultWebXrFolder().c_str());put(apiKeyBox,newApiKey());SendMessageW(skipApiChecksBox,BM_SETCHECK,BST_CHECKED,0);updateServerUrls();saveApiSettings();saveWebXrSettings();loaded=false;imageInput=false;chatHasAttachments=false;attachments.clear();showAttachments();put(statusBox,L"Resetting settings...");submit({Job::Reset,{},{}});}break;
 case 114:toggleServer(false);break;
@@ -1340,7 +1469,12 @@ case 124:
         browser_preview::openAppWindow(wnd,text(webXrUrlBox));
     break;
 case 119:openLink(httpsCertificatePath().parent_path().c_str());break;
-case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClientRect(wnd,&r))throw std::runtime_error("Cannot obtain window size");layout(r.right,r.bottom);break;}}return 0;case WM_TIMER:{pollServer(apiServer,apiBox,apiStopping,false);pollServer(webXrServer,webXrBox,webXrStopping,true);Result r;{std::lock_guard<std::mutex> lock(mx);r=std::move(updates);updates={};}if(!r.text.empty())append(wide(r.text));if(r.done){busy=false;generating=false;loaded=r.loaded;updateMaxPrompt();if(r.failed)report(wide(r.status));else {put(statusBox,wide(r.status));if(activeJob==Job::Ask&&!attachments.empty()){
+case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClientRect(wnd,&r))throw std::runtime_error("Cannot obtain window size");layout(r.right,r.bottom);break;}}return 0;case WM_TIMER:{pollServer(apiServer,apiBox,apiStopping,false);pollServer(webXrServer,webXrBox,webXrStopping,true);Result r;{std::lock_guard<std::mutex> lock(mx);r=std::move(updates);updates={};}if(!r.text.empty())append(wide(r.text));
+if(jobProgress&&r.lastOutput)jobProgress->lastOutput=r.lastOutput;
+if(r.done){jobProgress.reset();busy=false;generating=false;loaded=r.loaded;updateMaxPrompt();if(r.failed){
+    if(activeJob==Job::Ask)appendLog(L"[Generation failed]");
+    report(wide(r.status));
+}else {put(statusBox,wide(r.status));if(activeJob==Job::Ask&&!attachments.empty()){
     chatHasAttachments=true;
     if(!stopRequested.load()){
         if(text(inputBox)==submittedAttachmentPrompt)put(inputBox,L"");
@@ -1349,6 +1483,7 @@ case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClie
     }
 }if(activeJob==Job::Load&&r.loaded){
     imageInput=r.imageInput;
+    thinkingControl=r.thinkingControl;
     appendLog(L"["+wide(r.status)+L"]");
     try{rememberModel(active.path);}
     catch(const std::exception& e){appendLog(L"[Model history: "+wide(e.what())+L"]");}
@@ -1357,10 +1492,12 @@ case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClie
     if(!chatHasAttachments || MessageBoxW(wnd,
         L"The reply requests changes to the WebXR folder or opening an HTML page. Apply these actions?",
         L"Coding actions from an attachment conversation",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES)
-        applyWebActions(replyWebRoot,r.webActions);
+        applyWebActions(replyWebRoot,r.webActions,true);
     busy=false;
 }
-}refresh();}if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
+}refresh();}
+updateJobStatus();
+if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
     struct Apartment {
         HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
