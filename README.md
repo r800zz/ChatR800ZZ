@@ -153,7 +153,23 @@ If you need a longer reply and increasing Max output results in an error about i
 Sets the maximum number of tokens the AI can generate.  
 Increase this value if the AI’s reply is cut off.  
 Higher values make errors more likely. Lower values make it more likely that the AI’s reply will be cut off.  
-If you want the AI to write a program, set this to 1280 or higher.
+If you want the AI to write a program, set this to 8000 or higher.
+
+## Vibe Coding / Text File Output
+![Vibe coding settings](./jpeg/coding.jpeg)  
+Enable the "Coding" checkbox and ask the AI to save its output as a text file.  
+For HTML files, you can also ask the AI to open the file in your web browser.  
+Turn off "Coding" when you do not need it to save memory.  
+Adjust the "Min response" and "Max output" settings.  
+Use higher values to generate longer output.  
+The screenshot above shows both values set to 9000.  
+Values that are too low or too high can cause errors.  
+Generating large files can be difficult on less powerful PCs.  
+Files are saved to the folder shown in "WebXR folder".  
+Enable "WebXR Server/PC Server" to create WebXR games and run them on a VR headset.  
+HTTP and HTTPS servers are built in, so there is no need to start a separate server.  
+Automatic capture of JavaScript errors is currently unavailable.
+
 
 ## Build on Windows
 
