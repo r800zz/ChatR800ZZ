@@ -114,7 +114,11 @@ void Server::startWebXr(unsigned short port,std::shared_ptr<TlsCredentials> tls,
     reap();
     startListener(port,{}, {},std::move(tls),webRoot);
 }
-void Server::startListener(unsigned short port,std::optional<std::string> key,Handler handler,
+unsigned short Server::startLocalFiles(const std::filesystem::path& root){
+    if(root.empty())throw std::invalid_argument("Local preview requires a folder");
+    return startListener(0,{},{},{},root);
+}
+unsigned short Server::startListener(unsigned short port,std::optional<std::string> key,Handler handler,
                            std::shared_ptr<TlsCredentials> tls,std::filesystem::path webRoot){
     if(running())throw std::runtime_error("API server is already running or stopping");reap();
     if(key&&(key->empty()||key->size()>256||std::any_of(key->begin(),key->end(),[](unsigned char c){return c<=32||c>=127;})))throw std::runtime_error("API key must contain 1-256 printable ASCII characters without spaces");
@@ -123,11 +127,17 @@ void Server::startListener(unsigned short port,std::optional<std::string> key,Ha
     try{
         if(listener.s==INVALID_SOCKET)throw socketError("API socket");
         BOOL exclusive=TRUE;if(setsockopt(listener.s,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<const char*>(&exclusive),sizeof(exclusive))==SOCKET_ERROR)throw socketError("API exclusive bind");
-        sockaddr_in address{};address.sin_family=AF_INET;address.sin_addr.s_addr=tls?tls->bindAddress():htonl(INADDR_ANY);address.sin_port=htons(port);
+        sockaddr_in address{};address.sin_family=AF_INET;address.sin_addr.s_addr=tls?tls->bindAddress():htonl(webRoot.empty()?INADDR_ANY:INADDR_LOOPBACK);address.sin_port=htons(port);
         if(bind(listener.s,reinterpret_cast<sockaddr*>(&address),sizeof(address))==SOCKET_ERROR){
             if(WSAGetLastError()==WSAEADDRINUSE)
                 throw std::runtime_error("Port "+std::to_string(port)+" is still in use (WSA 10048)");
             throw socketError("API bind IPv4");
+        }
+        if(port==0){
+            int size=sizeof(address);
+            if(getsockname(listener.s,reinterpret_cast<sockaddr*>(&address),&size)==SOCKET_ERROR)
+                throw socketError("API listen address");
+            port=ntohs(address.sin_port);
         }
         if(listen(listener.s,8)==SOCKET_ERROR)throw socketError("API listen");
         stop_=false;running_=true;
@@ -135,6 +145,7 @@ void Server::startListener(unsigned short port,std::optional<std::string> key,Ha
             run(s,port,key,handler,tls.get(),webRoot);
         });listener.s=INVALID_SOCKET;
     }catch(...){running_=false;if(listener.s!=INVALID_SOCKET){closesocket(listener.s);listener.s=INVALID_SOCKET;}WSACleanup();throw;}
+    return port;
 }
 void Server::run(SOCKET listener,unsigned short port,const std::optional<std::string>& key,
                  const Handler& handler,TlsCredentials* tls,const std::filesystem::path& webRoot){
@@ -263,9 +274,9 @@ void Server::handle(SOCKET client,unsigned short port,const std::optional<std::s
         std::istringstream input(raw.substr(0,split));std::string line,method,path,version,extra;
         std::getline(input,line);if(!line.empty()&&line.back()=='\r')line.pop_back();std::istringstream first(line);if(!(first>>method>>path>>version)||(first>>extra)||(version!="HTTP/1.1"&&version!="HTTP/1.0"))throw Error(400,"Invalid HTTP request line");
         response.headOnly_=!webRoot.empty()&&method=="HEAD";
-        const bool browserRoute=!webRoot.empty()&&
+        const bool browserRoute=tls&&!webRoot.empty()&&
             (path==browser_preview::shortRoute||path.rfind(browser_preview::route,0)==0);
-        response.allowCors_=!browserRoute;
+        response.allowCors_=!browserRoute&&(tls||webRoot.empty());
         std::map<std::string,std::string> h;
         while(std::getline(input,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();auto colon=line.find(':');if(colon==std::string::npos||colon==0)throw Error(400,"Invalid HTTP header");auto name=lower(line.substr(0,colon));if(!h.emplace(name,trim(line.substr(colon+1))).second)throw Error(400,"Duplicate HTTP header");}
         const auto host=lower(h["host"]);const auto suffix=":"+std::to_string(port);

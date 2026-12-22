@@ -22,10 +22,12 @@ if(NOT EXISTS "${webview2_sdk}/include/WebView2.h")
 endif()
 add_executable(ChatR800ZZ WIN32
   src/main.cpp
+  src/chat_attachments.cpp
   src/llama_backend.cpp
   src/api_server.cpp
   src/api_tls.cpp
   src/webxr_files.cpp
+  src/webxr_output.cpp
   src/browser_preview.cpp
   src/app_window_preview.cpp
   src/browser_audio.cpp

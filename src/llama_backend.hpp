@@ -11,12 +11,18 @@ class LlamaBackend {
     struct Impl;
     std::unique_ptr<Impl> p;
 public:
-    using Turns = std::vector<std::pair<std::string,std::string>>;
+    struct Turn {
+        std::string user;
+        std::string assistant;
+        std::vector<std::string> images;
+    };
+    using Turns = std::vector<Turn>;
     using Publish = std::function<void(std::string)>;
     LlamaBackend(const std::filesystem::path& model, const std::wstring& device,
                  int context, int reserve, const std::atomic<bool>& stop);
     ~LlamaBackend();
     bool alive() const;
+    bool supportsImages() const;
     // 20261129 - Discover optional GPU runtimes without loading their DLLs into OVChat.
     using DeviceList = std::vector<std::pair<std::wstring,std::wstring>>;
     static DeviceList gpuDevices(const std::wstring& backend);
@@ -24,5 +30,7 @@ public:
     std::string apiChat(const std::string& requestJson, int promptLimit, const std::atomic<bool>& stop,
                         const Publish& event, const Publish& log);
     std::string generate(const std::string& system, Turns& turns, const std::string& prompt,
-                         int promptLimit, int tokens, const std::atomic<bool>& stop, const Publish& publish);
+                         const std::vector<std::string>& images, int promptLimit, int tokens,
+                         bool thinking, const std::atomic<bool>& stop,
+                         const Publish& publish, const Publish& publishAnswer);
 };

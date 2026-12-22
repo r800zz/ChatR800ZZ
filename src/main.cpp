@@ -7,6 +7,7 @@
 #include "api_server.hpp"
 #include "api_tls.hpp"
 #include "browser_preview.hpp"
+#include "chat_attachments.hpp"
 #include "api_prompt.hpp"
 #include "resource.h"
 #include <future>
@@ -25,6 +26,7 @@
 #include <openvino/genai/llm_pipeline.hpp>
 #include <openvino/genai/chat_history.hpp>
 #include "llama_backend.hpp"
+#include "webxr_output.hpp"
 #include "gguf_download.hpp"
 #include <filesystem>
 #include <fstream>
@@ -35,31 +37,53 @@
 #include <condition_variable>
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <chrono>
 #include <algorithm>
+#include <wrl/client.h>
+#include <initguid.h>
+#include <dxcore.h>
 namespace fs=std::filesystem;
-static constexpr wchar_t version[] = L"0.5";
+static constexpr wchar_t version[] = L"0.6";
 static constexpr wchar_t webXrServerLabel[] = L"WebXR Server/PC Server";
 using namespace std::chrono;
 using ov::genai::LLMPipeline;
 using ov::genai::ChatHistory;
-struct Settings { std::wstring path, device=L"NPU", system=L""; int context=1024, reserve=128, tokens=128; bool singleLine=false; bool thinking=false; int fontPoints=16; };
-struct Job { enum Kind {Load, Ask, Clear, Reset, Quit} kind=Load; Settings s; std::string prompt; };
-struct Result { std::string text, status; bool done=false, loaded=false, failed=false; };
+static constexpr int defaultMaxPrompt=1024;
+static constexpr int defaultMinResponse=384;
+static constexpr int defaultMaxOutput=384;
+struct Settings {
+    std::wstring path,device,system;
+    int context=defaultMaxPrompt,reserve=defaultMinResponse,tokens=defaultMaxOutput;
+    bool singleLine=false,thinking=false;
+    int fontPoints=16;
+};
+struct Job {
+    enum Kind {Load, Ask, Clear, Reset, Quit} kind=Load;
+    Settings s;
+    std::string prompt;
+    bool webOutput=false;
+    std::vector<fs::path> attachments{};
+};
+struct Result { std::string text, status; bool done=false, loaded=false, failed=false; std::vector<webxr_output::Action> webActions; bool imageInput=false; };
 static HWND wnd, pathBox, deviceBox, contextBox, reserveBox, tokensBox, systemBox, outputBox, inputBox, statusBox, browseBtn, loadBtn, saveBtn, sendBtn, clearBtn, stopBtn, resetBtn, singleBox;
 static HWND lPath,lDevice,lContext,lReserve,lTokens,lSystem,maxPromptHint;
-static HWND ggufDownloadBtn;
+static HWND ggufDownloadBtn, historyBtn, webOutputBox;
+static HWND attachBtn, attachedFilesBox, removeAttachmentBtn;
+static std::vector<fs::path> attachments;
+static std::wstring submittedAttachmentPrompt;
+static bool imageInput=false, chatHasAttachments=false;
 static HWND settingsBox, websiteLink, channelLink, chatVrmLink, thinkingBox;
 static HFONT font, chatFont;
 static HWND fontSlider, fontLabel;
 static RECT inputDivider{};
-static int requestedInputHeight=0;
+static std::optional<int> requestedInputHeight;
 static int inputDragStartY=0, inputDragStartHeight=0;
 static bool draggingInputDivider=false;
 // 20261130 - Models are user supplied; no bundled model is assumed.
 static std::wstring defaultModel(){return {};}
-static fs::path ini;
+static fs::path ini, activeWebXrRoot, replyWebRoot, localPreviewRoot;
 static std::thread worker;
 static std::mutex mx;
 static std::condition_variable cv;
@@ -73,9 +97,11 @@ static Job::Kind activeJob=Job::Load;
 using ApiTask=std::function<void(LLMPipeline*,LlamaBackend*,const Settings&)>;
 static ApiTask apiPending;
 static ovapi::Server apiServer, webXrServer;
+static std::unique_ptr<ovapi::Server> localPreview;
+static unsigned short localPreviewPort=0;
 static std::atomic<bool> apiThinking{false};
-static std::atomic<int> apiMaxOutput{128};
-static std::atomic<int> effectiveMaxPrompt{1024};
+static std::atomic<int> apiMaxOutput{defaultMaxOutput};
+static std::atomic<int> effectiveMaxPrompt{defaultMaxPrompt};
 static bool apiStopping=false, webXrStopping=false;
 static HWND apiBox,apiPortBox,apiKeyBox,skipApiChecksBox,apiUrlBox,lApiPort,lApiKey,lApiLocal,lApiLan,lApiName,apiLanBox,apiNameBox;
 static HWND webXrBox,webXrPortBox,webXrIpBox,webXrUrlBox,lWebXrPort,lWebXrIp,lWebXrUrl,webXrCertificateButton;
@@ -92,6 +118,7 @@ static std::wstring newApiKey(){
 static std::vector<std::wstring> devices;
 // 20261130 - Preserve each explicit backend/device pair, including duplicate physical GPUs.
 static LlamaBackend::DeviceList deviceCatalog;
+static std::wstring defaultGgufDevice=L"CPU";
 static bool nativeGpu(const std::wstring& id){return id.rfind(L"CUDA",0)==0||id.rfind(L"Vulkan",0)==0;}
 static bool isIR(const std::wstring& path){return CompareStringOrdinal(fs::path(path).extension().c_str(),-1,L".xml",-1,TRUE)==CSTR_EQUAL;}
 static std::wstring engineName(const std::wstring& id){if(id==L"CPU")return L"CPU backend";if(id.rfind(L"CUDA",0)==0)return L"CUDA";if(id.rfind(L"Vulkan",0)==0)return L"Vulkan";return L"OpenVINO";}
@@ -158,12 +185,38 @@ static void populateDevices(const std::wstring& preferred){
         if(ir?nativeGpu(d.first):d.first==L"CPU")continue;
         addDevice(d.first,d.second);
     }
-    const auto index=findDevice(preferred);
+    const auto index=findDevice(preferred.empty()?(ir?L"CPU":defaultGgufDevice):preferred);
     SendMessageW(deviceBox,CB_SETCURSEL,index,0);
 }
-static void restore(){ SendMessageW(thinkingBox,BM_SETCHECK,getIni(L"Thinking",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0); auto def=defaultModel();auto saved=getIni(L"Model",def.c_str());put(pathBox,saved.empty()?def:saved);int points=16;try{points=std::stoi(getIni(L"FontPoints",L"16"));}catch(...){points=16;}applyChatFont(points);put(contextBox,getIni(L"Context",L"1024"));put(reserveBox,getIni(L"Reserve",L"128"));put(tokensBox,getIni(L"Tokens",L"128"));put(systemBox,getIni(L"System",L""));SendMessageW(singleBox,BM_SETCHECK,getIni(L"SingleLine",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0); auto d=getIni(L"Device",L"NPU"); populateDevices(d); if(findDevice(d)==CB_ERR){if(!fs::exists(ini)&&d==L"NPU")populateDevices(L"CPU");else appendLog(L"[Saved device unavailable; select a device before Load]");} }
+static void restore(){
+    SendMessageW(thinkingBox,BM_SETCHECK,getIni(L"Thinking",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0);
+    const auto fallback=defaultModel();
+    const auto saved=getIni(L"Model",fallback.c_str());
+    put(pathBox,saved.empty()?fallback:saved);
+    int points=16;
+    try{points=std::stoi(getIni(L"FontPoints",L"16"));}catch(...){points=16;}
+    applyChatFont(points);
+    put(contextBox,getIni(L"Context",std::to_wstring(defaultMaxPrompt).c_str()));
+    put(reserveBox,getIni(L"Reserve",std::to_wstring(defaultMinResponse).c_str()));
+    put(tokensBox,getIni(L"Tokens",std::to_wstring(defaultMaxOutput).c_str()));
+    put(systemBox,getIni(L"System",L""));
+    SendMessageW(singleBox,BM_SETCHECK,getIni(L"SingleLine",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0);
+    auto device=getIni(L"Device",L"");
+    if(device==L"NPU-cache-build"||device==L"NPU-cache-mmap")device=L"NPU";
+    populateDevices(device);
+    if(!device.empty()&&selectedDevice().empty())
+        appendLog(L"[Saved device unavailable; select a device before Load]");
+}
 static void publish(std::string s){std::lock_guard<std::mutex> lock(mx);updates.text+=s;}
-static void finish(bool ok,bool hasModel,std::string status){std::lock_guard<std::mutex> lock(mx);updates.done=true;updates.loaded=hasModel;updates.failed=!ok;updates.status=std::move(status);}
+static void finish(bool ok,bool hasModel,std::string status,std::vector<webxr_output::Action> webActions={},bool acceptsImages=false){
+    std::lock_guard<std::mutex> lock(mx);
+    updates.done=true;
+    updates.loaded=hasModel;
+    updates.failed=!ok;
+    updates.status=std::move(status);
+    updates.webActions=std::move(webActions);
+    updates.imageInput=acceptsImages;
+}
 // 20261129 - Apply Qwen3 hybrid thinking commands only to identifiable compatible models.
 static std::string effectiveSystem(const Settings& loadedSettings, bool thinking){
     fs::path model(loadedSettings.path);
@@ -285,13 +338,13 @@ static void dispatchApi(const std::string& route,const ovapi::Json& request,ovap
 }
 
 // 20261128 - One resident worker owns the pipeline and chat history.
-static void runWorker(){ std::unique_ptr<LLMPipeline> pipe; std::unique_ptr<LlamaBackend> llama; std::vector<std::pair<std::string,std::string>> turns; Settings s; while(true){ Job j; {std::unique_lock<std::mutex> lock(mx);cv.wait(lock,[]{return queued||static_cast<bool>(apiPending);});if(!queued){auto task=std::move(apiPending);apiPending={};lock.unlock();task(pipe.get(),llama.get(),s);continue;}j=std::move(pending);queued=false;} if(j.kind==Job::Quit)break; try { if(j.kind==Job::Load){ pipe.reset();llama.reset();turns.clear();s=j.s; fs::path p(s.path); // 20261129 - Accept a GGUF file directly or a complete OpenVINO IR directory.
+static void runWorker(){ std::unique_ptr<LLMPipeline> pipe; std::unique_ptr<LlamaBackend> llama; LlamaBackend::Turns turns; Settings s; while(true){ Job j; {std::unique_lock<std::mutex> lock(mx);cv.wait(lock,[]{return queued||static_cast<bool>(apiPending);});if(!queued){auto task=std::move(apiPending);apiPending={};lock.unlock();task(pipe.get(),llama.get(),s);continue;}j=std::move(pending);queued=false;} if(j.kind==Job::Quit)break; try { if(j.kind==Job::Load){ pipe.reset();llama.reset();turns.clear();s=j.s; fs::path p(s.path); // 20261129 - Accept a GGUF file directly or a complete OpenVINO IR directory.
  if(s.path.empty())throw std::runtime_error("Select a model file using Browse first");
  if(!fs::is_regular_file(p))throw std::runtime_error("Model file not found: "+utf8(p.wstring()));
  const auto ext=p.extension().wstring();
  const bool gguf=CompareStringOrdinal(ext.c_str(),-1,L".gguf",-1,TRUE)==CSTR_EQUAL;
  // 20261129 - Select the resident engine by file extension; no automatic CPU fallback.
- if(gguf){const auto& device=s.device;publish("[llama.cpp + "+utf8(engineName(device))+": "+utf8(device)+"]\n");llama=std::make_unique<LlamaBackend>(p, device, s.context, s.reserve, stopRequested);effectiveMaxPrompt.store(s.context);finish(true,true,"Model loaded: "+utf8(p.filename().wstring()));continue;}
+ if(gguf){const auto& device=s.device;publish("[llama.cpp + "+utf8(engineName(device))+": "+utf8(device)+"]\n");llama=std::make_unique<LlamaBackend>(p, device, s.context, s.reserve, stopRequested);effectiveMaxPrompt.store(s.context);const bool vision=llama->supportsImages();finish(true,true,"Model loaded: "+utf8(p.filename().wstring())+(vision?" (image input enabled)":""),{},vision);continue;}
  if(nativeGpu(s.device))throw std::runtime_error("CUDA/Vulkan devices require a GGUF model. Select an OpenVINO device for XML models.");
  auto dir=p.parent_path();
  if(p.filename()!=L"openvino_model.xml")throw std::runtime_error("Select openvino_model.xml or a .gguf model file"); for(auto name:{L"openvino_model.bin",L"openvino_tokenizer.xml",L"openvino_tokenizer.bin",L"openvino_detokenizer.xml",L"openvino_detokenizer.bin"}) if(!fs::is_regular_file(dir/name))throw std::runtime_error("Missing model file: "+utf8(name)); ov::AnyMap props={{"LOG_LEVEL",std::string("LOG_ERROR")}}; if(s.device==L"NPU"){props["MAX_PROMPT_LEN"]=s.context;props["MIN_RESPONSE_LEN"]=s.reserve;}
@@ -299,25 +352,94 @@ static void runWorker(){ std::unique_ptr<LLMPipeline> pipe; std::unique_ptr<Llam
  else if(j.kind==Job::Reset){pipe.reset();llama.reset();turns.clear();finish(true,false,"Settings reset - select a model using Browse");}
  else if(j.kind==Job::Clear){turns.clear();finish(true,!!pipe||(llama&&llama->alive()),"New conversation");}
  else if(j.kind==Job::Ask){
- const auto system=effectiveSystem(s,j.s.thinking);
- // 20261129 - Reuse the same conversation history and UI streaming channel.
- if(llama){auto start=steady_clock::now();auto answer=llama->generate(system,turns,j.prompt,j.s.context,j.s.tokens,stopRequested,publish);if(answer.find_first_not_of(" \t\r\n\v\f")!=std::string::npos)turns.emplace_back(j.prompt,answer);publish("\n\n");auto ms=duration_cast<milliseconds>(steady_clock::now()-start).count();finish(true,true,std::string(stopRequested.load()?"Stopped":"Completed")+" - "+std::to_string(ms)+" ms");continue;}
- if(!pipe)throw std::runtime_error("Load a model first"); auto makeHistory=[&](){ChatHistory h; if(!system.empty())h.push_back({{"role","system"},{"content",system}}); for(auto& t:turns){h.push_back({{"role","user"},{"content",t.first}});h.push_back({{"role","assistant"},{"content",t.second}});} h.push_back({{"role","user"},{"content",j.prompt}});return h;}; auto h=makeHistory();
- // Keep the visible transcript; explicitly report context trimming.
- if(s.device==L"NPU"){auto tokenizer=pipe->get_tokenizer(); auto count=[&](){return tokenizer.encode(tokenizer.apply_chat_template(h,true),ov::AnyMap{{"add_special_tokens",false}}).input_ids.get_size();}; while(count()>(size_t)j.s.context && !turns.empty()){turns.erase(turns.begin());h=makeHistory();publish("\n[Context: oldest turn removed from AI history]\n");} if(count()>(size_t)j.s.context)throw std::runtime_error("Input exceeds MAX_PROMPT_LEN even without old turns");}
+ auto message=chat_attachments::read(std::move(j.prompt),j.attachments);
+ auto system=effectiveSystem(s,j.s.thinking);
+ if(j.webOutput){
+    system+=R"(
+
+When asked to save a file, replace the example filename and content below:
+
+<z_textfileout name="site/example.html">
+<p>Example file content</p>
+</z_textfileout>
+
+Use paths within the WebXR output folder. Parent folders for saved files are created automatically.
+When asked to create a directory, write this on its own line:
+!z_mkdi_ad site/assets
+Only when asked to open an HTML page, write this on its own line after saving it or for an existing file:
+!z_https_run site/example.html
+Use .html or .htm for that command. Put tags and commands at column one, outside Markdown fences.
+Answer normally for other requests.)";
+ }
+ const auto start=steady_clock::now();
+ webxr_output::Reply webReply(publish);
+ const auto displayAnswer=[&](std::string chunk){
+    if(j.webOutput)webReply.append(chunk);
+    else publish(std::move(chunk));
+ };
+ const auto completeAnswer=[&](const std::string& answer){
+    if(answer.find_first_not_of(" \t\r\n\v\f")!=std::string::npos)
+        turns.push_back({std::move(message.text),answer,std::move(message.images)});
+    const bool stopped=stopRequested.load();
+    auto actions=webReply.finish(!stopped);
+    publish("\n\n");
+    const auto ms=duration_cast<milliseconds>(steady_clock::now()-start).count();
+    finish(true,true,std::string(stopped?"Stopped":"Completed")+" - "+std::to_string(ms)+" ms",std::move(actions));
+ };
+ if(llama){
+    const auto answer=llama->generate(system,turns,message.text,message.images,j.s.context,j.s.tokens,j.s.thinking,stopRequested,publish,displayAnswer);
+    completeAnswer(answer);
+    continue;
+ }
+ if(!pipe)throw std::runtime_error("Load a model first");
+ if(!message.images.empty())throw std::runtime_error("Image input requires a compatible GGUF model and projector");
+ auto makeHistory=[&](size_t first){
+    ChatHistory history;
+    if(!system.empty())history.push_back({{"role","system"},{"content",system}});
+    for(size_t i=first;i<turns.size();++i){
+        history.push_back({{"role","user"},{"content",turns[i].user}});
+        history.push_back({{"role","assistant"},{"content",turns[i].assistant}});
+    }
+    history.push_back({{"role","user"},{"content",message.text}});
+    return history;
+ };
+ auto h=makeHistory(0);
+ if(s.device==L"NPU" || !j.attachments.empty()){
+    auto tokenizer=pipe->get_tokenizer();
+    size_t first=0;
+    for(;;){
+        const auto count=tokenizer.encode(tokenizer.apply_chat_template(h,true),
+            ov::AnyMap{{"add_special_tokens",false}}).input_ids.get_size();
+        if(count<=static_cast<size_t>(j.s.context))break;
+        if(first==turns.size())throw std::runtime_error(
+            "Input ("+std::to_string(count)+" tokens) exceeds Max prompt even without old turns");
+        h=makeHistory(++first);
+    }
+    if(first!=0){
+        turns.erase(turns.begin(),turns.begin()+first);
+        publish("\n[Context: "+std::to_string(first)+" oldest turn(s) removed from AI history]\n");
+    }
+ }
  auto config=pipe->get_generation_config(); config.max_new_tokens=j.s.tokens; config.do_sample=true;config.num_beams=1;config.num_beam_groups=1;config.num_return_sequences=1;
  // 20261129 - Reduce repetitive generation with single-sequence sampling.
- config.repetition_penalty=1.1f; config.temperature=0.7f; config.top_p=0.9f; config.top_k=20; auto start=steady_clock::now(); std::string streamed; // 20261128 - Suppress leading whitespace-only chunks and validate the final decoded answer.
+ config.repetition_penalty=1.1f; config.temperature=0.7f; config.top_p=0.9f; config.top_k=20; std::string streamed; // 20261128 - Suppress leading whitespace-only chunks and validate the final decoded answer.
  bool visible=false; size_t chunks=0;
  auto hasText=[](const std::string& value){return value.find_first_not_of(" \t\r\n\v\f")!=std::string::npos;};
- auto streamer=[&](std::string chunk){++chunks;streamed+=chunk;if(visible){publish(chunk);}else if(hasText(streamed)){visible=true;publish(streamed);}return stopRequested.load()?ov::genai::StreamingStatus::STOP:ov::genai::StreamingStatus::RUNNING;};
+ auto streamer=[&](std::string chunk){++chunks;streamed+=chunk;if(visible){displayAnswer(chunk);}else if(hasText(streamed)){visible=true;displayAnswer(streamed);}return stopRequested.load()?ov::genai::StreamingStatus::STOP:ov::genai::StreamingStatus::RUNNING;};
  auto r=pipe->generate(h,config,ov::genai::StreamerVariant{streamer});
  const std::string decoded=r.texts.empty()?std::string{}:r.texts.front();
  std::string answer=hasText(decoded)?decoded:streamed;
  if(!hasText(answer)&&!stopRequested.load())throw std::runtime_error("No visible response from OpenVINO. Stream chunks="+std::to_string(chunks)+", stream bytes="+std::to_string(streamed.size())+", decoded bytes="+std::to_string(decoded.size())+", max_new_tokens="+std::to_string(j.s.tokens)+", device="+utf8(s.device));
- if(!visible&&hasText(answer))publish(answer);
- else if(visible&&hasText(decoded)&&decoded!=streamed){if(decoded.compare(0,streamed.size(),streamed)==0)publish(decoded.substr(streamed.size()));else publish("\n[Final decoded response]\n"+decoded);}
- if(hasText(answer))turns.emplace_back(j.prompt,answer); publish("\n\n"); auto ms=duration_cast<milliseconds>(steady_clock::now()-start).count(); finish(true,true,std::string(stopRequested.load()?"Stopped":"Completed")+" - "+std::to_string(ms)+" ms"); }
+ if(!visible&&hasText(answer))displayAnswer(answer);
+ else if(visible&&hasText(decoded)&&decoded!=streamed){
+    if(decoded.compare(0,streamed.size(),streamed)==0)displayAnswer(decoded.substr(streamed.size()));
+    else {
+        if(j.webOutput)webReply=webxr_output::Reply(publish);
+        publish("\n[Final decoded response]\n");
+        displayAnswer(decoded);
+    }
+ }
+ completeAnswer(answer); }
  }catch(const std::exception& e){finish(false,!!pipe||(llama&&llama->alive()),e.what());}catch(...){finish(false,!!pipe||(llama&&llama->alive()),"Unknown inference error");} } }
 // 20261129 - API settings are independent of model settings and never enable networking at startup.
 // 20261130 - Enumerate active private IPv4 addresses, and display all usable LAN URLs.
@@ -401,7 +523,10 @@ static void chooseWebXrFolder(){
     const bool found=selection&&SHGetPathFromIDListW(selection,path);
     CoTaskMemFree(selection);
     if(SUCCEEDED(com))CoUninitialize();
-    if(found)put(webXrFolderBox,path);
+    if(found){
+        localPreview.reset();
+        put(webXrFolderBox,path);
+    }
 }
 static bool skipsApiChecks(){return SendMessageW(skipApiChecksBox,BM_GETCHECK,0,0)==BST_CHECKED;}
 static bool validApiKey(const std::wstring& key){
@@ -454,7 +579,7 @@ static void stopServer(bool webXr){
     SendMessageW(webXr?webXrBox:apiBox,BM_SETCHECK,BST_UNCHECKED,0);
     refreshApi();
 }
-static void stopServers(){stopServer(false);stopServer(true);}
+static void stopServers(){localPreview.reset();stopServer(false);stopServer(true);}
 static void toggleServer(bool webXr){
     const auto box=webXr?webXrBox:apiBox;
     const std::wstring label=webXr?webXrServerLabel:L"API server";
@@ -475,6 +600,7 @@ static void toggleServer(bool webXr){
             updateServerUrls();
             auto tls=std::make_shared<ovapi::TlsCredentials>(text(webXrIpBox),httpsCertificatePath());
             webXrServer.startWebXr(static_cast<unsigned short>(port),std::move(tls),root);
+            activeWebXrRoot=root;
             appendLog(std::wstring(L"[")+webXrServerLabel+L": "+text(webXrUrlBox)+L"]\n[WebXR folder: "+root.wstring()+
                       L"]\n[HTTPS public root certificate: "+httpsCertificatePath().wstring()+L"]");
         }else{
@@ -513,7 +639,12 @@ static void pollServer(ovapi::Server& server,HWND box,bool& stopping,bool webXr)
     }
 }
 
-static void refresh(){for(HWND h:{pathBox,deviceBox,contextBox,reserveBox,systemBox,browseBtn,ggufDownloadBtn,loadBtn,saveBtn,clearBtn,tokensBox,resetBtn,singleBox,thinkingBox})EnableWindow(h,!busy&&!closing); EnableWindow(loadBtn,!busy&&!closing&&!devices.empty()); EnableWindow(sendBtn,!busy&&loaded&&!closing);EnableWindow(stopBtn,busy&&generating&&!closing); refreshApi(); }
+static void refresh(){for(HWND h:{pathBox,deviceBox,contextBox,reserveBox,systemBox,browseBtn,ggufDownloadBtn,historyBtn,webOutputBox,loadBtn,saveBtn,clearBtn,tokensBox,resetBtn,singleBox,thinkingBox})EnableWindow(h,!busy&&!closing); EnableWindow(loadBtn,!busy&&!closing&&!devices.empty()); EnableWindow(sendBtn,!busy&&!closing&&(loaded||SendMessageW(webOutputBox,BM_GETCHECK,0,0)==BST_CHECKED));EnableWindow(stopBtn,busy&&generating&&!closing);
+    EnableWindow(attachBtn,!busy&&!closing);
+    EnableWindow(attachedFilesBox,!busy&&!closing&&!attachments.empty());
+    EnableWindow(removeAttachmentBtn,!busy&&!closing&&!attachments.empty());
+    refreshApi();
+}
 static void submit(Job j){stopRequested=false;activeJob=j.kind;busy=true;generating=j.kind==Job::Ask;{std::lock_guard<std::mutex> lock(mx);pending=std::move(j);queued=true;updates={};}cv.notify_one();refresh();}
 static void loadSelectedModel(){
     if(busy||closing)return;
@@ -521,11 +652,160 @@ static void loadSelectedModel(){
     save(settings);
     active=settings;
     loaded=false;
+    imageInput=false;
+    chatHasAttachments=false;
     updateMaxPrompt();
     appendLog(L"[Loading "+settings.path+L" on "+settings.device+L"]");
     put(statusBox,L"Loading model...");
     submit({Job::Load,settings,{}});
 }
+using ModelHistory = std::vector<std::wstring>;
+
+static fs::path modelHistoryFile(){
+    if(ini.empty())throw std::runtime_error("Model history directory unavailable");
+    return ini.parent_path()/L"model-history.txt";
+}
+
+static ModelHistory readModelHistory(){
+    const auto file=modelHistoryFile();
+    std::ifstream input(file,std::ios::binary);
+    if(!input && !fs::exists(file))return {};
+    if(!input)throw std::runtime_error("Cannot open model history");
+    ModelHistory paths;
+    std::string line;
+    while(std::getline(input,line)){
+        if(!line.empty())paths.push_back(wide(line));
+    }
+    if(input.bad())throw std::runtime_error("Cannot read model history");
+    return paths;
+}
+
+static void saveModelHistory(const ModelHistory& paths){
+    const auto file=modelHistoryFile();
+    auto temp=file;
+    temp+=L"."+std::to_wstring(GetCurrentProcessId())+L".tmp";
+    try{
+        std::ofstream output(temp,std::ios::binary|std::ios::trunc);
+        for(const auto& path:paths)output<<utf8(path)<<'\n';
+        output.close();
+        if(!output)throw std::runtime_error("Cannot write model history");
+        if(!MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING))
+            throw std::runtime_error("Cannot replace model history");
+    }catch(...){
+        std::error_code ignored;
+        fs::remove(temp,ignored);
+        throw;
+    }
+}
+
+static void rememberModel(const std::wstring& path){
+    const auto fullPath=fs::absolute(fs::path(path)).lexically_normal().wstring();
+    auto paths=readModelHistory();
+    if(!paths.empty() && paths.front()==fullPath)return;
+    const auto previous=std::find_if(paths.begin(),paths.end(),[&](const std::wstring& entry){
+        return CompareStringOrdinal(entry.c_str(),-1,fullPath.c_str(),-1,TRUE)==CSTR_EQUAL;
+    });
+    if(previous!=paths.end())paths.erase(previous);
+    paths.insert(paths.begin(),fullPath);
+    saveModelHistory(paths);
+}
+
+struct ModelHistoryDialog {
+    ModelHistory paths;
+    int selected=-1;
+    bool changed=false;
+};
+
+static void updateHistoryButtons(HWND dialog, int index, int count){
+    EnableWindow(GetDlgItem(dialog,IDOK),index>=0);
+    EnableWindow(GetDlgItem(dialog,IDC_MODEL_HISTORY_REMOVE),index>=0);
+    EnableWindow(GetDlgItem(dialog,IDC_MODEL_HISTORY_UP),index>0);
+    EnableWindow(GetDlgItem(dialog,IDC_MODEL_HISTORY_DOWN),index>=0 && index+1<count);
+}
+
+static void fillHistoryList(HWND dialog, const ModelHistory& paths, int index){
+    const auto list=GetDlgItem(dialog,IDC_MODEL_HISTORY_LIST);
+    SendMessageW(list,LB_RESETCONTENT,0,0);
+    const auto dc=GetDC(list);
+    HGDIOBJ fontBefore=nullptr;
+    if(dc)fontBefore=SelectObject(dc,reinterpret_cast<HFONT>(SendMessageW(list,WM_GETFONT,0,0)));
+    LONG extent=0;
+    for(const auto& path:paths){
+        SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(path.c_str()));
+        SIZE size{};
+        if(dc && GetTextExtentPoint32W(dc,path.data(),static_cast<int>(path.size()),&size))
+            extent=std::max(extent,size.cx);
+    }
+    if(dc){
+        if(fontBefore)SelectObject(dc,fontBefore);
+        ReleaseDC(list,dc);
+    }
+    SendMessageW(list,LB_SETHORIZONTALEXTENT,extent+12,0);
+    SendMessageW(list,LB_SETCURSEL,index,0);
+    ShowWindow(list,paths.empty()?SW_HIDE:SW_SHOW);
+    ShowWindow(GetDlgItem(dialog,IDC_MODEL_HISTORY_EMPTY),paths.empty()?SW_SHOW:SW_HIDE);
+    updateHistoryButtons(dialog,index,static_cast<int>(paths.size()));
+}
+
+static INT_PTR CALLBACK modelHistoryProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam){
+    if(message==WM_INITDIALOG){
+        auto* state=reinterpret_cast<ModelHistoryDialog*>(lParam);
+        SetWindowLongPtrW(dialog,DWLP_USER,lParam);
+        fillHistoryList(dialog,state->paths,state->paths.empty()?-1:0);
+        return TRUE;
+    }
+    if(message==WM_CLOSE){
+        EndDialog(dialog,IDCANCEL);
+        return TRUE;
+    }
+    if(message!=WM_COMMAND)return FALSE;
+
+    auto& state=*reinterpret_cast<ModelHistoryDialog*>(GetWindowLongPtrW(dialog,DWLP_USER));
+    const auto list=GetDlgItem(dialog,IDC_MODEL_HISTORY_LIST);
+    auto index=static_cast<int>(SendMessageW(list,LB_GETCURSEL,0,0));
+    const auto count=static_cast<int>(state.paths.size());
+    const auto id=LOWORD(wParam);
+    if(id==IDCANCEL){
+        EndDialog(dialog,IDCANCEL);
+        return TRUE;
+    }
+    if(id==IDC_MODEL_HISTORY_LIST && HIWORD(wParam)==LBN_SELCHANGE){
+        updateHistoryButtons(dialog,index,count);
+        return TRUE;
+    }
+    if(index<0 || index>=count)return FALSE;
+    if(id==IDOK || (id==IDC_MODEL_HISTORY_LIST && HIWORD(wParam)==LBN_DBLCLK)){
+        state.selected=index;
+        EndDialog(dialog,IDOK);
+        return TRUE;
+    }
+    if(id==IDC_MODEL_HISTORY_REMOVE){
+        state.paths.erase(state.paths.begin()+index);
+        index=std::min(index,count-2);
+    }else if(id==IDC_MODEL_HISTORY_UP && index>0){
+        std::swap(state.paths[index],state.paths[index-1]);
+        --index;
+    }else if(id==IDC_MODEL_HISTORY_DOWN && index+1<count){
+        std::swap(state.paths[index],state.paths[index+1]);
+        ++index;
+    }else return FALSE;
+    state.changed=true;
+    fillHistoryList(dialog,state.paths,index);
+    return TRUE;
+}
+
+static void showModelHistory(){
+    ModelHistoryDialog state{readModelHistory()};
+    const auto result=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_MODEL_HISTORY),
+                                      wnd,modelHistoryProc,reinterpret_cast<LPARAM>(&state));
+    if(result==-1)throw std::runtime_error("Cannot open Model History");
+    if(state.changed)saveModelHistory(state.paths);
+    if(result==IDOK){
+        put(pathBox,state.paths[state.selected]);
+        put(statusBox,selectedDevice().empty()?L"Select a compatible device and click Load":L"Click Load to load the selected model");
+    }
+}
+
 static void selectModelFile(const fs::path& model){
     put(pathBox,model.wstring());
     if(selectedDevice().empty()){
@@ -535,6 +815,60 @@ static void selectModelFile(const fs::path& model){
     loadSelectedModel();
 }
 static void browse(){std::vector<wchar_t> buf(32768); auto old=text(pathBox);if(old.size()<buf.size())std::copy(old.begin(),old.end(),buf.begin());OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;o.lpstrFile=buf.data();o.nMaxFile=(DWORD)buf.size();o.lpstrFilter=L"LLM models (OpenVINO IR or GGUF)\0openvino_model.xml;*.gguf\0OpenVINO LLM (openvino_model.xml)\0openvino_model.xml\0GGUF models (*.gguf)\0*.gguf\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER; if(GetOpenFileNameW(&o))selectModelFile(buf.data());else if(auto e=CommDlgExtendedError())throw std::runtime_error("File dialog error: "+std::to_string(e));}
+static void showAttachments(size_t selection=0){
+    SendMessageW(attachedFilesBox,CB_RESETCONTENT,0,0);
+    if(attachments.empty()){
+        SendMessageW(attachedFilesBox,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"No attachments"));
+        selection=0;
+    }else{
+        for(const auto& path:attachments)
+            SendMessageW(attachedFilesBox,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(path.filename().c_str()));
+        selection=std::min(selection,attachments.size()-1);
+    }
+    SendMessageW(attachedFilesBox,CB_SETCURSEL,selection,0);
+    refresh();
+}
+
+static void attachFiles(){
+    std::vector<wchar_t> names(32768);
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize=sizeof(dialog);
+    dialog.hwndOwner=wnd;
+    dialog.lpstrTitle=L"Attach text files or images";
+    dialog.lpstrFile=names.data();
+    dialog.nMaxFile=static_cast<DWORD>(names.size());
+    dialog.lpstrFilter=L"All files\0*.*\0Text and source files\0*.txt;*.md;*.csv;*.tsv;*.json;*.xml;*.html;*.htm;*.ini;*.log;*.cpp;*.h;*.py;*.js;*.css\0PNG and JPEG images\0*.png;*.jpg;*.jpeg\0\0";
+    dialog.Flags=OFN_EXPLORER|OFN_ALLOWMULTISELECT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_FILEMUSTEXIST;
+    if(!GetOpenFileNameW(&dialog)){
+        if(auto error=CommDlgExtendedError())throw std::runtime_error("Attachment dialog error: "+std::to_string(error));
+        return;
+    }
+    auto next=attachments;
+    auto add=[&](fs::path path){
+        if(std::none_of(next.begin(),next.end(),[&](const fs::path& existing){
+            return CompareStringOrdinal(existing.c_str(),-1,path.c_str(),-1,TRUE)==CSTR_EQUAL;
+        })){
+            if(next.size()>=chat_attachments::maxFiles)throw std::runtime_error("Attach up to 8 files per message");
+            next.push_back(std::move(path));
+        }
+    };
+    const fs::path first(names.data());
+    const auto* item=names.data()+wcslen(names.data())+1;
+    if(!*item)add(first);
+    else for(;*item;item+=wcslen(item)+1)add(first/item);
+    attachments=std::move(next);
+    showAttachments(attachments.size()-1);
+    if(!imageInput && std::any_of(attachments.begin(),attachments.end(),chat_attachments::isImage))
+        put(statusBox,L"To send images, load a compatible GGUF with its mmproj file.");
+}
+
+static void removeAttachment(){
+    const auto index=SendMessageW(attachedFilesBox,CB_GETCURSEL,0,0);
+    if(index<0||static_cast<size_t>(index)>=attachments.size())return;
+    attachments.erase(attachments.begin()+index);
+    showAttachments(static_cast<size_t>(index));
+}
+
 static void downloadGguf(){
     const fs::path current(text(pathBox));
     fs::path folder;
@@ -571,12 +905,12 @@ static void layout(int w,int h){
     cell(settingsBox,12,0,100);
     label(websiteLink,120,0,78);label(channelLink,208,0,63);label(chatVrmLink,281,0,160);
     place(maxPromptHint,451,rowY(0)+1,w-451-(expanded?12:200),lineHeight);
-    for(HWND control:{lPath,pathBox,browseBtn,ggufDownloadBtn,lDevice,deviceBox,lContext,contextBox,lReserve,reserveBox,lTokens,tokensBox,resetBtn,thinkingBox,apiBox,lApiPort,apiPortBox,skipApiChecksBox,lApiKey,apiKeyBox,apiUrlBox,lApiLocal,lApiLan,lApiName,apiLanBox,apiNameBox,
+    for(HWND control:{lPath,pathBox,browseBtn,ggufDownloadBtn,historyBtn,lDevice,deviceBox,lContext,contextBox,lReserve,reserveBox,lTokens,tokensBox,resetBtn,thinkingBox,apiBox,lApiPort,apiPortBox,skipApiChecksBox,lApiKey,apiKeyBox,apiUrlBox,lApiLocal,lApiLan,lApiName,apiLanBox,apiNameBox,
                 webXrBox,webXrPortBox,webXrIpBox,webXrUrlBox,lWebXrPort,lWebXrIp,lWebXrUrl,webXrCertificateButton,
                 lWebXrFolder,webXrFolderBox,webXrChooseButton,webXrOpenButton,webXrBrowserButton,webXrAppWindowButton})
         ShowWindow(control,expanded?SW_SHOW:SW_HIDE);
     if(expanded){
-        label(lPath,12,1,95);cell(pathBox,110,1,w-460);cell(ggufDownloadBtn,w-342,1,142);
+        label(lPath,12,1,95);cell(pathBox,110,1,w-534);cell(historyBtn,w-416,1,66);cell(ggufDownloadBtn,w-342,1,142);
         cell(browseBtn,w-192,1,86);cell(loadBtn,w-98,1,86);
         label(lDevice,12,2,95);place(deviceBox,110,rowY(2),w-242,200);cell(thinkingBox,w-120,2,108);
         label(lContext,12,3,100);cell(contextBox,114,3,75);label(lReserve,201,3,104);cell(reserveBox,307,3,65);
@@ -603,20 +937,25 @@ static void layout(int w,int h){
     label(lSystem,12,systemRow,95);cell(systemBox,110,systemRow,w-122);
     const int outputY=rowY(systemRow+1);
     const int footerY=h-margin-lineHeight;
+    const int attachmentsY=footerY-rowStep;
     const int dividerHeight=9;
     const int minInputHeight=std::max(2*lineHeight+3,fontHeight*4);
     const int minHistoryHeight=3*lineHeight;
-    const int maxInputHeight=std::max(minInputHeight,
-        footerY-6-dividerHeight-rowStep-outputY-minHistoryHeight);
-    const int inputHeight=std::clamp(requestedInputHeight,minInputHeight,maxInputHeight);
-    const int inputY=footerY-3-inputHeight;
+    const int chatHeight=attachmentsY-6-dividerHeight-rowStep-outputY;
+    const int maxInputHeight=std::max(minInputHeight,chatHeight-minHistoryHeight);
+    const int inputHeight=std::clamp(requestedInputHeight.value_or(chatHeight/3),minInputHeight,maxInputHeight);
+    const int inputY=attachmentsY-3-inputHeight;
     inputDivider={12,inputY-dividerHeight,w-12,inputY};
     const int chatToolsY=inputDivider.top-rowStep;
     place(outputBox,12,outputY,w-24,chatToolsY-outputY-3);
     place(singleBox,12,chatToolsY,150,lineHeight);place(fontLabel,170,chatToolsY+2,120,fontHeight+1);
     place(fontSlider,295,chatToolsY,220,lineHeight);
+    place(webOutputBox,525,chatToolsY,w-537,lineHeight);
     place(inputBox,12,inputY,w-124,inputHeight);
     place(sendBtn,w-100,inputY,88,lineHeight);place(stopBtn,w-100,inputY+rowStep,88,lineHeight);
+    place(attachBtn,12,attachmentsY,110,lineHeight);
+    place(attachedFilesBox,130,attachmentsY,w-240,170);
+    place(removeAttachmentBtn,w-102,attachmentsY,90,lineHeight);
     place(clearBtn,12,footerY,110,lineHeight);place(statusBox,134,footerY+1,w-146,fontHeight+2);
     RedrawWindow(wnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
 }
@@ -638,9 +977,181 @@ static void openLink(const wchar_t* url){
     const auto result=reinterpret_cast<INT_PTR>(ShellExecuteW(wnd,L"open",url,nullptr,nullptr,SW_SHOWNORMAL));
     if(result<=32)throw std::runtime_error("Cannot open website: "+std::to_string(result));
 }
+struct FileConflict {
+    fs::path root, original, suggestion, renamed;
+};
+
+static INT_PTR CALLBACK fileConflictProc(HWND dialog,UINT message,WPARAM wp,LPARAM lp){
+    if(message==WM_INITDIALOG){
+        const auto& file=*reinterpret_cast<FileConflict*>(lp);
+        SetWindowLongPtrW(dialog,DWLP_USER,lp);
+        put(GetDlgItem(dialog,IDC_WEBXR_CONFLICT_PATH),file.original.wstring());
+        const auto entry=GetDlgItem(dialog,IDC_WEBXR_CONFLICT_NAME);
+        put(entry,file.suggestion.wstring());
+        SetFocus(entry);
+        SendMessageW(entry,EM_SETSEL,0,-1);
+        return FALSE;
+    }
+    if(message==WM_CLOSE){EndDialog(dialog,IDCANCEL);return TRUE;}
+    if(message!=WM_COMMAND)return FALSE;
+    const auto id=LOWORD(wp);
+    if(id==IDCANCEL||id==IDC_WEBXR_OVERWRITE){EndDialog(dialog,id);return TRUE;}
+    if(id!=IDOK)return FALSE;
+
+    auto& file=*reinterpret_cast<FileConflict*>(GetWindowLongPtrW(dialog,DWLP_USER));
+    try{
+        const auto name=webxr_output::filename(utf8(text(GetDlgItem(dialog,IDC_WEBXR_CONFLICT_NAME))));
+        const auto destination=file.original.parent_path()/name;
+        if(webxr_output::entryExists(file.root,destination))throw std::runtime_error("That name already exists");
+        file.renamed=destination;
+        EndDialog(dialog,IDOK);
+    }catch(const std::exception& e){
+        put(GetDlgItem(dialog,IDC_WEBXR_CONFLICT_STATUS),wide(e.what()));
+    }
+    return TRUE;
+}
+
+static fs::path saveWebFile(const fs::path& root,fs::path file,std::string_view content){
+    while(!webxr_output::save(root,file,content)){
+        FileConflict conflict{root,file,webxr_output::availableName(root,file),{}};
+        const auto choice=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_WEBXR_FILE_CONFLICT),
+                                          wnd,fileConflictProc,reinterpret_cast<LPARAM>(&conflict));
+        if(choice==-1)throw std::runtime_error("Cannot open the file conflict dialog");
+        if(choice==IDCANCEL||closing)return {};
+        if(choice==IDC_WEBXR_OVERWRITE){
+            webxr_output::save(root,file,content,true);
+            return file;
+        }
+        file=std::move(conflict.renamed);
+    }
+    return file;
+}
+
+static std::wstring webPreviewBase(const fs::path& root){
+    if(webXrServer.running()&&!webXrStopping&&root==activeWebXrRoot)return text(webXrUrlBox);
+    if(!localPreview||!localPreview->running()||root!=localPreviewRoot){
+        localPreview.reset();
+        auto server=std::make_unique<ovapi::Server>();
+        localPreviewPort=server->startLocalFiles(root);
+        localPreviewRoot=root;
+        localPreview=std::move(server);
+    }
+    return L"http://127.0.0.1:"+std::to_wstring(localPreviewPort)+L"/";
+}
+
+static void applyWebActions(const fs::path& root,const std::vector<webxr_output::Action>& actions){
+    std::vector<std::pair<fs::path,fs::path>> saves;
+    for(const auto& action:actions){
+        if(closing)break;
+        try{
+            const auto name=webxr_output::relativePath(root,action.name);
+            if(action.kind==webxr_output::Action::Kind::MakeDirectory){
+                webxr_output::makeDirectories(root,name);
+                appendLog(L"[Directory ready: "+(root/name).wstring()+L"]");
+            }else if(action.kind==webxr_output::Action::Kind::Save){
+                saves.emplace_back(name,fs::path{});
+                const auto file=saveWebFile(root,name,action.text);
+                if(file.empty())appendLog(L"[Save cancelled: "+name.wstring()+L"]");
+                else {
+                    saves.back().second=file;
+                    appendLog(L"[Saved "+(root/file).wstring()+L"]");
+                }
+            }else{
+                const auto previous=std::find_if(saves.rbegin(),saves.rend(),[&](const auto& saved){
+                    return CompareStringOrdinal(name.c_str(),-1,saved.first.c_str(),-1,TRUE)==CSTR_EQUAL;
+                });
+                if(previous!=saves.rend()&&previous->second.empty()){
+                    appendLog(L"[HTML not opened because its save did not complete]");
+                    continue;
+                }
+                const auto& target=previous==saves.rend()?name:previous->second;
+                const auto url=webPreviewBase(root)+webxr_output::htmlUrlPath(root,target);
+                openLink(url.c_str());
+                appendLog(L"[Opened "+url+L"]");
+            }
+        }catch(const std::exception& e){report(L"WebXR file output: "+wide(e.what()));}
+    }
+}
+
+static void sendChat(){
+    if(busy||closing)return;
+    const auto q=text(inputBox);
+    const bool hasQuestion=q.find_first_not_of(L" \t\r\n")!=std::wstring::npos;
+    if(!hasQuestion&&attachments.empty())return;
+    auto prompt=hasQuestion?utf8(q):std::string("Please review the attached files.");
+    const bool webOutput=SendMessageW(webOutputBox,BM_GETCHECK,0,0)==BST_CHECKED;
+    if(webOutput&&attachments.empty()){
+        if(auto action=webxr_output::command(prompt)){
+            const auto root=webXrFolder();
+            put(inputBox,L"");
+            applyWebActions(root,{std::move(*action)});
+            return;
+        }
+    }
+    if(!loaded)return;
+    if(!imageInput && std::any_of(attachments.begin(),attachments.end(),chat_attachments::isImage))
+        throw std::runtime_error("Image input requires a compatible GGUF loaded with its matching mmproj file on CPU, CUDA or Vulkan.");
+    auto settings=readUI();
+    if(settings.path!=active.path||settings.device!=active.device||
+       settings.reserve!=active.reserve||settings.system!=active.system)
+        throw std::runtime_error("Settings changed: click Load to apply them");
+    replyWebRoot=webOutput?webXrFolder():fs::path{};
+    save(settings);
+    settings.context=effectiveMaxPrompt.load();
+    std::wstring transcript=L"\nYou: "+q;
+    for(const auto& path:attachments)transcript+=L"\n[Attached: "+path.filename().wstring()+L"]";
+    append(transcript+L"\nAI: ");
+    if(attachments.empty())put(inputBox,L"");
+    else submittedAttachmentPrompt=q;
+    put(statusBox,L"Generating...");
+    submit({Job::Ask,settings,std::move(prompt),webOutput,attachments});
+}
+
 // 20261130 - List all supported backend/device pairs independently, with explicit labels.
+static LlamaBackend::DeviceList::const_iterator firstDiscreteVulkan(const LlamaBackend::DeviceList& vulkanDevices){
+    using Microsoft::WRL::ComPtr;
+    struct Module {
+        HMODULE handle=LoadLibraryExW(L"dxcore.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+        ~Module(){if(handle)FreeLibrary(handle);}
+    } module;
+    if(!module.handle)return vulkanDevices.end();
+    using CreateFactory=HRESULT(WINAPI*)(REFIID,void**);
+    const auto createFactory=reinterpret_cast<CreateFactory>(GetProcAddress(module.handle,"DXCoreCreateAdapterFactory"));
+    if(!createFactory)return vulkanDevices.end();
+
+    ComPtr<IDXCoreAdapterFactory> factory;
+    ComPtr<IDXCoreAdapterList> adapters;
+    if(FAILED(createFactory(IID_PPV_ARGS(factory.GetAddressOf())))||
+       FAILED(factory->CreateAdapterList(1,&DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS,
+                                         IID_PPV_ARGS(adapters.GetAddressOf()))))return vulkanDevices.end();
+    std::vector<std::pair<std::wstring,bool>> graphics;
+    for(UINT index=0;index<adapters->GetAdapterCount();++index){
+        ComPtr<IDXCoreAdapter> adapter;
+        bool hardware=false,integrated=true;
+        size_t bytes=0;
+        if(FAILED(adapters->GetAdapter(index,IID_PPV_ARGS(adapter.GetAddressOf())))||
+           FAILED(adapter->GetProperty(DXCoreAdapterProperty::IsHardware,&hardware))||!hardware||
+           FAILED(adapter->GetProperty(DXCoreAdapterProperty::IsIntegrated,&integrated))||
+           FAILED(adapter->GetPropertySize(DXCoreAdapterProperty::DriverDescription,&bytes))||!bytes)continue;
+        std::string name(bytes,'\0');
+        if(FAILED(adapter->GetProperty(DXCoreAdapterProperty::DriverDescription,bytes,name.data())))continue;
+        if(const auto end=name.find('\0');end!=std::string::npos)name.resize(end);
+        graphics.emplace_back(wide(name),!integrated);
+    }
+    return std::find_if(vulkanDevices.begin(),vulkanDevices.end(),[&](const auto& device){
+        bool matched=false;
+        for(const auto& [name,discrete]:graphics){
+            if(CompareStringOrdinal(device.second.c_str(),-1,name.c_str(),-1,TRUE)!=CSTR_EQUAL)continue;
+            if(!discrete)return false;
+            matched=true;
+        }
+        return matched;
+    });
+}
+
 static void enumerateDevices(){
     deviceCatalog.clear();
+    defaultGgufDevice=L"CPU";
     try {
         ov::Core core;
         for(const auto& d:core.get_available_devices()){
@@ -658,7 +1169,12 @@ static void enumerateDevices(){
     }catch(const std::exception& e){report(wide(e.what()));}
     for(const std::wstring backend:{L"CUDA",L"Vulkan"}){
         try{
-            auto list=LlamaBackend::gpuDevices(backend);
+            const auto list=LlamaBackend::gpuDevices(backend);
+            if(!list.empty()&&backend==L"CUDA")defaultGgufDevice=list.front().first;
+            if(!list.empty()&&backend==L"Vulkan"&&defaultGgufDevice==L"CPU"){
+                const auto discrete=firstDiscreteVulkan(list);
+                if(discrete!=list.end())defaultGgufDevice=discrete->first;
+            }
             append(L"["+backend+L" discovery: "+std::to_wstring(list.size())+L" device(s)]\n");
             for(const auto& d:list){auto label=L"GPU : "+d.second+L" ("+backend+L", "+d.first+L")";deviceCatalog.emplace_back(d.first,label);append(L"["+label+L"]\n");}
         }catch(const std::exception& e){report(backend+L" discovery: "+wide(e.what()));}
@@ -666,8 +1182,7 @@ static void enumerateDevices(){
     // 20261130 - Keep CPU and NPU at the top, then list all GPU backends.
     auto rank=[](const auto& d){return d.first==L"CPU"?0:d.first==L"NPU"?1:2;};
     std::stable_sort(deviceCatalog.begin(),deviceCatalog.end(),[&](const auto& a,const auto& b){return rank(a)<rank(b);});
-    populateDevices(L"NPU");
-    if(selectedDevice().empty())populateDevices(L"CPU");
+    populateDevices(L"");
     if(deviceCatalog.empty())report(L"No inference devices detected");
 }
 // 20261130 - Migrate legacy settings once, retaining the existing API credentials.
@@ -688,7 +1203,11 @@ static void createUI(){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);maxPromptHin
     webXrAppWindowButton=control(L"BUTTON",L"PC Window Server...",WS_TABSTOP,124);
     webXrBrowserButton=control(L"BUTTON",L"PC Browser Server...",WS_TABSTOP,123);
     webXrCertificateButton=control(L"BUTTON",L"Certificate folder",WS_TABSTOP,119);
-    lPath=control(L"STATIC",L"Model file",0);pathBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);browseBtn=control(L"BUTTON",L"Browse...",WS_TABSTOP,101);ggufDownloadBtn=control(L"BUTTON",L"Download GGUF...",WS_TABSTOP,116);loadBtn=control(L"BUTTON",L"Load",WS_TABSTOP,102);lDevice=control(L"STATIC",L"Device",0);deviceBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);lContext=control(L"STATIC",L"Max prompt",0);contextBox=control(L"EDIT",L"1024",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lReserve=control(L"STATIC",L"Min response",0);reserveBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lTokens=control(L"STATIC",L"Max output",0);tokensBox=control(L"EDIT",L"128",ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);saveBtn=control(L"BUTTON",L"Save",WS_TABSTOP,103);lSystem=control(L"STATIC",L"System prompt",0);systemBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE); outputBox=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);inputBox=control(L"EDIT",L"",ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(outputBox,EM_SETLIMITTEXT,0x7ffffffe,0);SendMessageW(inputBox,EM_SETLIMITTEXT,1000000,0);sendBtn=control(L"BUTTON",L"Send",WS_TABSTOP,104);stopBtn=control(L"BUTTON",L"Stop",WS_TABSTOP,105);clearBtn=control(L"BUTTON",L"New chat",WS_TABSTOP,106);resetBtn=control(L"BUTTON",L"Reset settings",WS_TABSTOP,107);singleBox=control(L"BUTTON",L"Single line",BS_AUTOCHECKBOX|WS_TABSTOP,108);statusBox=control(L"STATIC",L"Select a model file to load",SS_LEFT);fontLabel=control(L"STATIC",L"Font size: 16 pt",SS_LEFT);fontSlider=control(TRACKBAR_CLASSW,L"",TBS_AUTOTICKS|WS_TABSTOP,109);SendMessageW(fontSlider,TBM_SETRANGE,TRUE,MAKELPARAM(10,36));SendMessageW(fontSlider,TBM_SETTICFREQ,2,0);try{PWSTR p=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&p)))throw std::runtime_error("Cannot locate LocalAppData");fs::path d(p);CoTaskMemFree(p);auto legacy=d/L"OVChat"/L"settings.ini";d/=L"ChatR800ZZ";fs::create_directories(d);ini=d/L"settings.ini";if(!fs::exists(ini)&&fs::is_regular_file(legacy))fs::copy_file(legacy,ini);}catch(const std::exception& e){report(wide(e.what()));} enumerateDevices(); if(!ini.empty())restore();else {put(pathBox,defaultModel());applyChatFont(16);SendMessageW(deviceBox,CB_SETCURSEL,0,0);}restoreApiSettings();worker=std::thread(runWorker);
+    webOutputBox=control(L"BUTTON",L"Coding (Save text to WebXR folder, open HTML)",BS_AUTOCHECKBOX|WS_TABSTOP,126);
+    lPath=control(L"STATIC",L"Model file",0);pathBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);historyBtn=control(L"BUTTON",L"History",WS_TABSTOP,IDC_MODEL_HISTORY);browseBtn=control(L"BUTTON",L"Browse...",WS_TABSTOP,101);ggufDownloadBtn=control(L"BUTTON",L"Download GGUF...",WS_TABSTOP,116);loadBtn=control(L"BUTTON",L"Load",WS_TABSTOP,102);lDevice=control(L"STATIC",L"Device",0);deviceBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);lContext=control(L"STATIC",L"Max prompt",0);contextBox=control(L"EDIT",std::to_wstring(defaultMaxPrompt).c_str(),ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lReserve=control(L"STATIC",L"Min response",0);reserveBox=control(L"EDIT",std::to_wstring(defaultMinResponse).c_str(),ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);lTokens=control(L"STATIC",L"Max output",0);tokensBox=control(L"EDIT",std::to_wstring(defaultMaxOutput).c_str(),ES_NUMBER|WS_TABSTOP,0,WS_EX_CLIENTEDGE);saveBtn=control(L"BUTTON",L"Save",WS_TABSTOP,103);lSystem=control(L"STATIC",L"System prompt",0);systemBox=control(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE); outputBox=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);inputBox=control(L"EDIT",L"",ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);SendMessageW(outputBox,EM_SETLIMITTEXT,0x7ffffffe,0);SendMessageW(inputBox,EM_SETLIMITTEXT,1000000,0);attachBtn=control(L"BUTTON",L"Attach files...",WS_TABSTOP,IDC_ATTACH_FILES);
+    attachedFilesBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,IDC_ATTACHED_FILES);
+    removeAttachmentBtn=control(L"BUTTON",L"Remove",WS_TABSTOP,IDC_REMOVE_ATTACHMENT);
+    sendBtn=control(L"BUTTON",L"Send",WS_TABSTOP,104);stopBtn=control(L"BUTTON",L"Stop",WS_TABSTOP,105);clearBtn=control(L"BUTTON",L"New chat",WS_TABSTOP,106);resetBtn=control(L"BUTTON",L"Reset settings",WS_TABSTOP,107);singleBox=control(L"BUTTON",L"Single line",BS_AUTOCHECKBOX|WS_TABSTOP,108);statusBox=control(L"STATIC",L"Select a model file to load",SS_LEFT);fontLabel=control(L"STATIC",L"Font size: 16 pt",SS_LEFT);fontSlider=control(TRACKBAR_CLASSW,L"",TBS_AUTOTICKS|WS_TABSTOP,109);SendMessageW(fontSlider,TBM_SETRANGE,TRUE,MAKELPARAM(10,36));SendMessageW(fontSlider,TBM_SETTICFREQ,2,0);try{PWSTR p=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&p)))throw std::runtime_error("Cannot locate LocalAppData");fs::path d(p);CoTaskMemFree(p);auto legacy=d/L"OVChat"/L"settings.ini";d/=L"ChatR800ZZ";fs::create_directories(d);ini=d/L"settings.ini";if(!fs::exists(ini)&&fs::is_regular_file(legacy))fs::copy_file(legacy,ini);}catch(const std::exception& e){report(wide(e.what()));} enumerateDevices(); if(!ini.empty())restore();else {put(pathBox,defaultModel());applyChatFont(16);populateDevices(L"");}restoreApiSettings();showAttachments();worker=std::thread(runWorker);
     SetTimer(wnd,1,50,nullptr);refresh();}
 static void closeWindow(){if(!closing){try{save(readUI());saveApiSettings();saveWebXrSettings();}catch(const std::exception& e){report(wide(e.what()));}closing=true;stopRequested=true;stopServers();refresh();}if(busy||anyServerRunning()){put(statusBox,L"Waiting for current inference operation to finish...");return;} {std::lock_guard<std::mutex> lock(mx);pending.kind=Job::Quit;queued=true;}cv.notify_one();if(worker.joinable())worker.join();DestroyWindow(wnd);}
 static LRESULT drawLoadButton(const NMCUSTOMDRAW& draw) {
@@ -792,9 +1311,12 @@ case WM_HSCROLL:if((HWND)lp==fontSlider){applyChatFont((int)SendMessageW(fontSli
         return drawLoadButton(*reinterpret_cast<const NMCUSTOMDRAW*>(lp));
     if(n&&(n->code==NM_CLICK||n->code==NM_RETURN)){if(n->hwndFrom==websiteLink){openLink(L"https://vr180g.com");return 0;}if(n->hwndFrom==channelLink){openLink(L"https://www.youtube.com/@R800ZZ");return 0;}
         if(n->hwndFrom==chatVrmLink){openLink(chatVrmUrl(GetUserDefaultUILanguage()).c_str());return 0;}
-    }break;}case WM_COMMAND:if(contextBox&&(HWND)lp==contextBox&&(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==EN_KILLFOCUS)){updateMaxPrompt(HIWORD(wp)==EN_KILLFOCUS);return 0;}if(HIWORD(wp)==EN_CHANGE&&pathBox&&(HWND)lp==pathBox&&deviceBox){auto previous=selectedDevice();populateDevices(previous);return 0;}if(webXrUrlBox&&((HIWORD(wp)==EN_CHANGE&&((HWND)lp==apiPortBox||(HWND)lp==webXrPortBox))||(HIWORD(wp)==CBN_SELCHANGE&&(HWND)lp==webXrIpBox))){updateServerUrls();return 0;}if(HIWORD(wp)!=BN_CLICKED)break;switch(LOWORD(wp)){case 101:if(!busy)browse();break;case 116:if(!busy)downloadGguf();break;case 102:loadSelectedModel();break;case 103:if(!busy){save(readUI());saveApiSettings();saveWebXrSettings();put(statusBox,L"Settings saved");}break;case 104:if(!busy&&loaded){auto s=readUI();if(s.path!=active.path||s.device!=active.device||s.reserve!=active.reserve||s.system!=active.system)throw std::runtime_error("Settings changed: click Load to apply them");auto q=text(inputBox);if(q.find_first_not_of(L" \t\r\n")==std::wstring::npos)break;auto prompt=utf8(q);save(s);s.context=effectiveMaxPrompt.load();append(L"\nYou: "+q+L"\nAI: ");put(inputBox,L"");put(statusBox,L"Generating...");submit({Job::Ask,s,prompt});}break;case 105:if(busy){stopRequested=true;put(statusBox,L"Stop requested (generation only)");}break;case 106:if(!busy){put(outputBox,L"");submit({Job::Clear,{},{}});}break;
+    }break;}case WM_COMMAND:if(contextBox&&(HWND)lp==contextBox&&(HIWORD(wp)==EN_CHANGE||HIWORD(wp)==EN_KILLFOCUS)){updateMaxPrompt(HIWORD(wp)==EN_KILLFOCUS);return 0;}if(HIWORD(wp)==EN_CHANGE&&pathBox&&(HWND)lp==pathBox&&deviceBox){auto previous=selectedDevice();populateDevices(previous);return 0;}if(webXrUrlBox&&((HIWORD(wp)==EN_CHANGE&&((HWND)lp==apiPortBox||(HWND)lp==webXrPortBox))||(HIWORD(wp)==CBN_SELCHANGE&&(HWND)lp==webXrIpBox))){updateServerUrls();return 0;}if(HIWORD(wp)!=BN_CLICKED)break;switch(LOWORD(wp)){case 101:if(!busy)browse();break;case 116:if(!busy)downloadGguf();break;case IDC_MODEL_HISTORY:if(!busy&&!closing)showModelHistory();break;case 102:loadSelectedModel();break;case 103:if(!busy){save(readUI());saveApiSettings();saveWebXrSettings();put(statusBox,L"Settings saved");}break;case 104:sendChat();break;
+case IDC_ATTACH_FILES:if(!busy&&!closing)attachFiles();break;
+case IDC_REMOVE_ATTACHMENT:if(!busy&&!closing)removeAttachment();break;
+case 126:refresh();break;case 105:if(busy){stopRequested=true;put(statusBox,L"Stop requested (generation only)");}break;case 106:if(!busy){put(outputBox,L"");attachments.clear();chatHasAttachments=false;showAttachments();submit({Job::Clear,{},{}});}break;
 // 20261128 - Reset persisted settings; require explicit Load before further generation.
-case 107:if(!busy){Settings defaults;defaults.path=defaultModel();auto i=findDevice(L"NPU");if(i==CB_ERR)i=devices.empty()?CB_ERR:0;SendMessageW(deviceBox,CB_SETCURSEL,i,0);defaults.device=selectedDevice();save(defaults);put(pathBox,defaults.path);applyChatFont(defaults.fontPoints);put(contextBox,L"1024");put(reserveBox,L"128");put(tokensBox,L"128");put(systemBox,L"");SendMessageW(singleBox,BM_SETCHECK,BST_UNCHECKED,0);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);apiThinking=false;apiMaxOutput=defaults.tokens;stopServers();put(apiPortBox,L"8080");put(webXrPortBox,L"8443");selectWebXrIp(L"");put(webXrFolderBox,defaultWebXrFolder().c_str());put(apiKeyBox,newApiKey());SendMessageW(skipApiChecksBox,BM_SETCHECK,BST_CHECKED,0);updateServerUrls();saveApiSettings();saveWebXrSettings();loaded=false;put(statusBox,L"Resetting settings...");submit({Job::Reset,{},{}});}break;
+case 107:if(!busy){Settings defaults;defaults.path=defaultModel();put(pathBox,defaults.path);populateDevices(L"");defaults.device=selectedDevice();save(defaults);applyChatFont(defaults.fontPoints);put(contextBox,std::to_wstring(defaults.context));put(reserveBox,std::to_wstring(defaults.reserve));put(tokensBox,std::to_wstring(defaults.tokens));put(systemBox,L"");SendMessageW(singleBox,BM_SETCHECK,BST_UNCHECKED,0);SendMessageW(thinkingBox,BM_SETCHECK,BST_UNCHECKED,0);apiThinking=false;apiMaxOutput=defaults.tokens;stopServers();put(apiPortBox,L"8080");put(webXrPortBox,L"8443");selectWebXrIp(L"");put(webXrFolderBox,defaultWebXrFolder().c_str());put(apiKeyBox,newApiKey());SendMessageW(skipApiChecksBox,BM_SETCHECK,BST_CHECKED,0);updateServerUrls();saveApiSettings();saveWebXrSettings();loaded=false;imageInput=false;chatHasAttachments=false;attachments.clear();showAttachments();put(statusBox,L"Resetting settings...");submit({Job::Reset,{},{}});}break;
 case 114:toggleServer(false);break;
 case 115:{
     const bool skip=skipsApiChecks();
@@ -818,7 +1340,27 @@ case 124:
         browser_preview::openAppWindow(wnd,text(webXrUrlBox));
     break;
 case 119:openLink(httpsCertificatePath().parent_path().c_str());break;
-case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClientRect(wnd,&r))throw std::runtime_error("Cannot obtain window size");layout(r.right,r.bottom);break;}}return 0;case WM_TIMER:{pollServer(apiServer,apiBox,apiStopping,false);pollServer(webXrServer,webXrBox,webXrStopping,true);Result r;{std::lock_guard<std::mutex> lock(mx);r=std::move(updates);updates={};}if(!r.text.empty())append(wide(r.text));if(r.done){busy=false;generating=false;loaded=r.loaded;updateMaxPrompt();if(r.failed)report(wide(r.status));else {put(statusBox,wide(r.status));if(activeJob==Job::Load&&r.loaded)appendLog(L"["+wide(r.status)+L"]");}refresh();}if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
+case 108:case 113:if(!busy){save(readUI());}break;case 110:{RECT r{};if(!GetClientRect(wnd,&r))throw std::runtime_error("Cannot obtain window size");layout(r.right,r.bottom);break;}}return 0;case WM_TIMER:{pollServer(apiServer,apiBox,apiStopping,false);pollServer(webXrServer,webXrBox,webXrStopping,true);Result r;{std::lock_guard<std::mutex> lock(mx);r=std::move(updates);updates={};}if(!r.text.empty())append(wide(r.text));if(r.done){busy=false;generating=false;loaded=r.loaded;updateMaxPrompt();if(r.failed)report(wide(r.status));else {put(statusBox,wide(r.status));if(activeJob==Job::Ask&&!attachments.empty()){
+    chatHasAttachments=true;
+    if(!stopRequested.load()){
+        if(text(inputBox)==submittedAttachmentPrompt)put(inputBox,L"");
+        attachments.clear();
+        showAttachments();
+    }
+}if(activeJob==Job::Load&&r.loaded){
+    imageInput=r.imageInput;
+    appendLog(L"["+wide(r.status)+L"]");
+    try{rememberModel(active.path);}
+    catch(const std::exception& e){appendLog(L"[Model history: "+wide(e.what())+L"]");}
+}if(!closing&&!stopRequested.load()&&!r.webActions.empty()){
+    busy=true;
+    if(!chatHasAttachments || MessageBoxW(wnd,
+        L"The reply requests changes to the WebXR folder or opening an HTML page. Apply these actions?",
+        L"Coding actions from an attachment conversation",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES)
+        applyWebActions(replyWebRoot,r.webActions);
+    busy=false;
+}
+}refresh();}if(closing&&!busy&&!anyServerRunning())closeWindow();return 0;}case WM_CLOSE:closeWindow();return 0;case WM_DESTROY:KillTimer(h,1);if(chatFont){DeleteObject(chatFont);chatFont=nullptr;}PostQuitMessage(0);return 0;}}catch(const std::exception& e){if(outputBox)report(wide(e.what()));if(msg==WM_CREATE)return -1;return 0;}return DefWindowProcW(h,msg,wp,lp);}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
     struct Apartment {
         HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -855,5 +1397,5 @@ if(m.hwnd==contextBox&&m.message==WM_KEYDOWN&&m.wParam==VK_RETURN){updateMaxProm
 if(m.hwnd==inputBox&&m.message==WM_KEYDOWN&&m.wParam==VK_RETURN&&SendMessageW(singleBox,BM_GETCHECK,0,0)==BST_CHECKED){
     HIMC im=ImmGetContext(inputBox); bool composing=false;
     if(im){composing=ImmGetCompositionStringW(im,GCS_COMPSTR,nullptr,0)>0;ImmReleaseContext(inputBox,im);}
-    if(!composing){if(!(m.lParam&(1LL<<30))&&!busy&&loaded)SendMessageW(wnd,WM_COMMAND,MAKEWPARAM(104,BN_CLICKED),(LPARAM)sendBtn);continue;}
+    if(!composing){if(!(m.lParam&(1LL<<30))&&IsWindowEnabled(sendBtn))SendMessageW(wnd,WM_COMMAND,MAKEWPARAM(104,BN_CLICKED),(LPARAM)sendBtn);continue;}
 }TranslateMessage(&m);DispatchMessageW(&m);}return r<0?3:(int)m.wParam;}

@@ -25,11 +25,15 @@ for %%F in (ChatR800ZZ.exe openvino.dll openvino_genai.dll openvino_intel_npu_pl
     exit /b 4
   )
 )
-for %%F in (llama-server.exe ggml-cpu.dll) do (
+for %%F in (llama-server.exe ggml-base.dll) do (
   if not exist "build\Release\llama\cpu\%%F" (
     echo ERROR: Missing GGUF CPU runtime %%F - run build.bat first.
     exit /b 4
   )
+)
+if not exist "build\Release\llama\cpu\ggml-cpu*.dll" (
+  echo ERROR: Missing GGUF CPU backend DLL - run build.bat first.
+  exit /b 4
 )
 "%ISCC%" "/DVCRuntimeDir=%VC_RUNTIME_DIR%" "%~dp0ChatR800ZZ.iss"
 if errorlevel 1 exit /b 5

@@ -19,7 +19,8 @@ try {
     $root = $PSScriptRoot
     $src = Join-Path $root 'build\llama-ov\bin\Release'
     $dest = Join-Path $root 'build\Release\llama'
-    Copy-LlamaRuntime (Join-Path $root 'build\llama-cpu\bin\Release') (Join-Path $dest 'cpu') 'ggml-cpu.dll'
+    $native = Join-Path $root 'deploy_llama_native.ps1'
+    & $native -Backend cpu
     if ($CpuOnly) { exit 0 }
     Copy-LlamaRuntime $src $dest 'ggml-openvino.dll'
     # vcpkg may provide the OpenCL loader instead of the system graphics driver.
@@ -27,26 +28,8 @@ try {
         $ocl = Join-Path $env:VCPKG_ROOT 'installed\x64-windows\bin\OpenCL.dll'
         if (Test-Path -LiteralPath $ocl) { Copy-Item -LiteralPath $ocl -Destination $dest -Force }
     }
-    # 20261129 - Deploy independent CUDA/Vulkan runtimes; never mix ggml DLLs.
-    foreach ($family in @('cuda','vulkan')) {
-        $gpuSrc = Join-Path $root "build\llama-$family\bin\Release"
-        $gpuDest = Join-Path $dest $family
-        if (!(Test-Path -LiteralPath (Join-Path $gpuSrc 'llama-server.exe'))) {
-            Write-Warning "$family runtime not built; skipping deployment"
-            continue
-        }
-        Copy-LlamaRuntime $gpuSrc $gpuDest "ggml-$family.dll"
-        if ($family -eq 'cuda') {
-            if (!$env:CUDA_PATH) { throw 'CUDA_PATH required to deploy CUDA runtime DLLs' }
-            $cudaBin = Join-Path $env:CUDA_PATH 'bin'
-            foreach ($pattern in @('cudart64_*.dll','cublas64_*.dll','cublasLt64_*.dll')) {
-                $dlls = @(Get-ChildItem -LiteralPath $cudaBin -File -Filter $pattern)
-                if (!$dlls.Count) { throw "Missing CUDA redistributable: $pattern" }
-                $dlls | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $gpuDest -Force }
-            }
-        }
-        Write-Host "Deployed llama/$family"
-    }
+    & $native -Backend cuda
+    & $native -Backend vulkan
     $repo = Join-Path $root 'third_party\llama.cpp'
     $licenses = Join-Path $root 'build\Release\licenses\llama.cpp'
     New-Item -ItemType Directory -Path $licenses -Force | Out-Null

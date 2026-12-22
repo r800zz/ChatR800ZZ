@@ -16,11 +16,15 @@ if not exist "%~dp0build\Release\llama\llama-server.exe" (
   echo ERROR: Existing llama.cpp runtime not found. Run build.bat for a full build.
   exit /b 8
 )
-for %%F in (llama-server.exe ggml-cpu.dll) do (
+for %%F in (llama-server.exe ggml-base.dll) do (
   if not exist "%~dp0build\Release\llama\cpu\%%F" (
     echo ERROR: Missing GGUF CPU runtime %%F. Run build.bat for a full build.
     exit /b 8
   )
+)
+if not exist "%~dp0build\Release\llama\cpu\ggml-cpu*.dll" (
+  echo ERROR: Missing GGUF CPU backend DLL - run build.bat first.
+  exit /b 4
 )
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 if errorlevel 1 exit /b 4

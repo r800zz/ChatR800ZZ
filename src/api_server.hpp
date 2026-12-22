@@ -55,6 +55,7 @@ public:
     void setSkipApiChecks(bool skip);
     void startWebXr(unsigned short port, std::shared_ptr<TlsCredentials> tls,
                     const std::filesystem::path& webRoot);
+    unsigned short startLocalFiles(const std::filesystem::path& root);
     void requestStop();
     bool running() const { return running_.load(); }
     void reap();
@@ -62,7 +63,7 @@ public:
     void logRequest(std::string message);
     std::vector<std::string> takeRequestMessages();
 private:
-    void startListener(unsigned short port, std::optional<std::string> key, Handler handler,
+    unsigned short startListener(unsigned short port, std::optional<std::string> key, Handler handler,
                        std::shared_ptr<TlsCredentials> tls, std::filesystem::path webRoot);
     void run(SOCKET listener, unsigned short port, const std::optional<std::string>& key,
              const Handler& handler, TlsCredentials* tls, const std::filesystem::path& webRoot);

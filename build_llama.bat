@@ -37,28 +37,5 @@ if not exist "%OUT%\bin\Release\ggml-openvino.dll" (
   echo ERROR: ggml-openvino.dll not found after build.
   exit /b 7
 )
-rem Build the GGUF CPU runtime without OpenVINO or GPU SDK dependencies.
-call :native cpu OFF OFF OFF
-if errorlevel 1 exit /b 12
-rem 20261129 - Build optional native GPU runtimes separately from OpenVINO.
-if defined CUDA_PATH if exist "%CUDA_PATH%\bin\nvcc.exe" (
-  call :native cuda ON OFF ON
-  if errorlevel 1 exit /b 10
-) else echo WARNING: CUDA Toolkit not found; CUDA runtime not built.
-if not defined CUDA_PATH echo WARNING: CUDA_PATH not set; CUDA runtime not built.
-if defined VULKAN_SDK if exist "%VULKAN_SDK%\Bin\glslc.exe" (
-  call :native vulkan OFF ON ON
-  if errorlevel 1 exit /b 11
-) else echo WARNING: Vulkan SDK glslc not found; Vulkan runtime not built.
-if not defined VULKAN_SDK echo WARNING: VULKAN_SDK not set; Vulkan runtime not built.
-exit /b 0
-
-:native
-set "NATIVEOUT=%~dp0build\llama-%~1"
-cmake -S "%SRC%" -B "%NATIVEOUT%" -G "Visual Studio 17 2022" -A x64 -DGGML_OPENVINO=OFF -DGGML_BACKEND_DL=OFF -DGGML_NATIVE=OFF -DGGML_CUDA=%~2 -DGGML_VULKAN=%~3 -DGGML_CPU_REPACK=%~4 -DBUILD_SHARED_LIBS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_CONNECT=OFF
-if errorlevel 1 exit /b 1
-cmake --build "%NATIVEOUT%" --config Release --target llama-server
-if errorlevel 1 exit /b 2
-if not exist "%NATIVEOUT%\bin\Release\llama-server.exe" exit /b 3
-if not exist "%NATIVEOUT%\bin\Release\ggml-%~1.dll" exit /b 4
+rem deploy_llama.ps1 installs the pinned CPU, CUDA, and Vulkan releases.
 exit /b 0

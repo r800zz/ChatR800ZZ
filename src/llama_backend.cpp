@@ -204,6 +204,43 @@ LlamaBackend::DeviceList LlamaBackend::gpuDevices(const std::wstring& backend){
     return result;
 }
 
+namespace {
+fs::path imageProjector(const fs::path& model) {
+    const auto folder = model.parent_path();
+    const auto stem = model.stem().wstring();
+    const auto base = std::regex_replace(stem, std::wregex(L"-[0-9]{5}-of-[0-9]{5}$"), L"");
+    for (const auto& name : {base + L".mmproj.gguf", L"mmproj-" + base + L".gguf"}) {
+        const auto file = folder / name;
+        if (fs::is_regular_file(file)) return file;
+    }
+
+    const auto startsWith = [&](const wchar_t* prefix) {
+        return _wcsnicmp(base.c_str(), prefix, std::wcslen(prefix)) == 0;
+    };
+    std::vector<const wchar_t*> names;
+    if (startsWith(L"Qwen3.8-27B-"))
+        names = {L"mmproj-F16.gguf", L"mmproj-BF16.gguf"};
+    else if (startsWith(L"Qwen3.6-35B-A3B-"))
+        names = {L"mmproj-Qwen3.6-35B-A3B-Q8_0.gguf", L"mmproj-Qwen3.6-35B-A3B-BF16.gguf"};
+    else if (startsWith(L"Qwen4-35B-A3B-"))
+        names = {L"mmproj-Qwen4-35B-A3B-Q8_0.gguf"};
+    for (const auto* name : names) {
+        const auto file = folder / name;
+        if (fs::is_regular_file(file)) return file;
+    }
+    return {};
+}
+
+json userMessage(const std::string& text, const std::vector<std::string>& images) {
+    if (images.empty()) return {{"role", "user"}, {"content", text}};
+    auto parts = json::array();
+    for (const auto& image : images)
+        parts.push_back({{"type", "image_url"}, {"image_url", {{"url", image}}}});
+    parts.push_back({{"type", "text"}, {"text", text}});
+    return {{"role", "user"}, {"content", std::move(parts)}};
+}
+}
+
 struct LlamaBackend::Impl {
     // Closing the job also closes the server on abnormal parent exit.
     ChildOutput output;
@@ -213,6 +250,8 @@ struct LlamaBackend::Impl {
     unsigned short port=0;
     int context=0, capacity=0;
     bool npu=false;
+    bool qwen4=false;
+    bool vision=false;
     bool alive() const{return process.h&&WaitForSingleObject(process.h,0)==WAIT_TIMEOUT;}
     std::string failure(const std::string& message) const {
         DWORD code = 0;
@@ -239,6 +278,8 @@ struct LlamaBackend::Impl {
     json post(const wchar_t* route,const json& payload){std::string body=payload.dump(),out;auto status=request(route,&body,[&](const char* b,size_t n){out.append(b,n);return true;});if(status!=200)throw std::runtime_error("llama-server HTTP "+std::to_string(status)+": "+out);return json::parse(out);}
     void start(const fs::path& model,const std::wstring& device,int promptLimit,int reserve,const std::atomic<bool>& stop){
         npu=device==L"NPU";
+        constexpr wchar_t qwen4Prefix[]=L"Qwen4-35B-A3B";
+        qwen4=_wcsnicmp(model.filename().c_str(),qwen4Prefix,std::size(qwen4Prefix)-1)==0;
         context=promptLimit;capacity=promptLimit+reserve;auto exe=serverPath(device);if(!fs::is_regular_file(exe))throw std::runtime_error("Missing backend executable: "+u8(exe.wstring()));
         port = freePort();
         key = uniqueId();
@@ -258,9 +299,21 @@ struct LlamaBackend::Impl {
         job.h=CreateJobObjectW(nullptr,nullptr);if(!job.h)throw winerr("CreateJobObjectW");JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;if(!SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))throw winerr("SetInformationJobObject");
         auto cmd=quote(exe.wstring())+L" -m "+quote(fs::absolute(model).wstring())+L" --host 127.0.0.1 --port "+std::to_wstring(port)+L" --api-key "+key+L" --alias "+alias+L" --ctx-size "+std::to_wstring(capacity)+L" --parallel 1 --no-context-shift --no-webui --no-warmup";
         const bool nativeGpu=!gpuFamily(device).empty();
-        if(device==L"CPU")cmd+=L" --device none --n-gpu-layers 0";
+        if(device==L"CPU"){
+            cmd+=L" --device none --n-gpu-layers 0";
+            // Keep Qwen4 weights file-backed on CPU and avoid a repacked copy in RAM.
+            if(qwen4)cmd+=L" --load-mode mmap --no-repack";
+        }
         else if(nativeGpu)cmd+=L" --n-gpu-layers auto";
         else cmd+=L" --n-gpu-layers all";
+        if (!npu && (device == L"CPU" || nativeGpu)) {
+            const auto projector = imageProjector(model);
+            if (!projector.empty()) {
+                cmd += L" --mmproj " + quote(fs::absolute(projector).wstring());
+                if (device == L"CPU") cmd += L" --no-mmproj-offload";
+                vision = true;
+            }
+        }
         // 20261129 - Limit NPU logical and physical batch sizes only.
         if (npu) cmd += L" --batch-size 64 --ubatch-size 64";
         // 20261129 - Explicitly select the discovered GPU, not every available GPU.
@@ -287,18 +340,64 @@ struct LlamaBackend::Impl {
 LlamaBackend::LlamaBackend(const fs::path& model,const std::wstring& device,int context,int reserve,const std::atomic<bool>& stop):p(std::make_unique<Impl>()){p->start(model,device,context,reserve,stop);}
 LlamaBackend::~LlamaBackend()=default;
 bool LlamaBackend::alive()const{return p->alive();}
-std::string LlamaBackend::generate(const std::string& system,Turns& turns,const std::string& prompt,int promptLimit,int tokens,const std::atomic<bool>& stop,const Publish& publish){
+bool LlamaBackend::supportsImages()const{return p->vision;}
+std::string LlamaBackend::generate(const std::string& system, Turns& turns, const std::string& prompt,
+                                   const std::vector<std::string>& images, int promptLimit, int tokens,
+                                   bool thinking, const std::atomic<bool>& stop, const Publish& publish,
+                                   const Publish& publishAnswer) {
     if(!alive())throw std::runtime_error(p->failure("llama-server is not running"));
+    if (!images.empty() && !supportsImages()) throw std::runtime_error("This model was loaded without image input");
     promptLimit=std::min(promptLimit,p->context);
-    auto messages=[&](){json m=json::array();if(!system.empty())m.push_back({{"role","system"},{"content",system}});for(auto& t:turns){m.push_back({{"role","user"},{"content",t.first}});m.push_back({{"role","assistant"},{"content",t.second}});}m.push_back({{"role","user"},{"content",prompt}});return m;};
-    json m;int count=0;
-    // Use the server's own template and tokenizer to preserve the same history policy.
-    for(;;){if(stop.load())return {};m=messages();auto formatted=p->post(L"/apply-template",{{"messages",m}}).at("prompt").get<std::string>();count=(int)p->post(L"/tokenize",{{"content",formatted},{"add_special",true},{"parse_special",true}}).at("tokens").size();if(count<=promptLimit&&count<p->capacity)break;if(turns.empty())throw std::runtime_error("Input exceeds Max prompt even without old turns");turns.erase(turns.begin());publish("\n[Context: oldest turn removed from AI history]\n");}
+    auto messages = [&](size_t first) {
+        auto result = json::array();
+        if (!system.empty()) result.push_back({{"role", "system"}, {"content", system}});
+        for (size_t i = first; i < turns.size(); ++i) {
+            const auto& turn = turns[i];
+            result.push_back(userMessage(turn.user, turn.images));
+            result.push_back({{"role", "assistant"}, {"content", turn.assistant}});
+        }
+        result.push_back(userMessage(prompt, images));
+        return result;
+    };
+
+    json m;
+    int count = 0;
+    size_t first = 0;
+    const int available = p->capacity - tokens;
+    if (available < 1) throw std::runtime_error("Max output exceeds available context. Increase Min response and reload or reduce Max output.");
+    json templateOptions=json::object();
+    if(p->qwen4)templateOptions["chat_template_kwargs"]={{"enable_thinking",thinking}};
+    for (;;) {
+        if (stop.load()) return {};
+        m = messages(first);
+        auto request = templateOptions;
+        request["messages"] = m;
+        const bool hasImages = !images.empty() ||
+            std::any_of(turns.begin() + first, turns.end(), [](const Turn& turn) { return !turn.images.empty(); });
+        if (hasImages) {
+            count = p->post(L"/v1/chat/completions/input_tokens", request).at("input_tokens").get<int>();
+        } else {
+            const auto formatted = p->post(L"/apply-template", request).at("prompt").get<std::string>();
+            count = static_cast<int>(p->post(L"/tokenize", {{"content", formatted},
+                {"add_special", true}, {"parse_special", true}}).at("tokens").size());
+        }
+        if (count <= promptLimit && count < p->capacity) break;
+        if (first == turns.size()) throw std::runtime_error(
+            "Input (" + std::to_string(count) + " tokens) exceeds Max prompt even without old turns");
+        ++first;
+    }
     if(tokens>p->capacity-count)throw std::runtime_error("Max output exceeds available context. Increase Min response and reload or reduce Max output.");
-    std::string body=json{{"model",u8(p->alias)},{"messages",m},{"stream",true},{"max_tokens",tokens},{"temperature",0.7},{"top_p",0.9},{"top_k",20},{"repeat_penalty",1.1},{"cache_prompt",true}}.dump();
+    if (first != 0) {
+        turns.erase(turns.begin(), turns.begin() + first);
+        publish("\n[Context: " + std::to_string(first) + " oldest turn(s) removed from AI history]\n");
+    }
+    auto request=std::move(templateOptions);
+    request.update(json{{"model",u8(p->alias)},{"messages",m},{"stream",true},{"max_tokens",tokens},
+                        {"temperature",0.7},{"top_p",0.9},{"top_k",20},{"repeat_penalty",1.1},{"cache_prompt",true}});
+    std::string body=request.dump();
     // 20261129 - Stream reasoning separately; keep only final answers in chat history.
     std::string line,answer,raw;bool done=false,visible=false,reasoningVisible=false;DWORD status=0;
-    auto event=[&](std::string s){if(!s.empty()&&s.back()=='\r')s.pop_back();if(s.rfind("data:",0)!=0)return;s.erase(0,5);if(!s.empty()&&s[0]==' ')s.erase(0,1);if(s=="[DONE]"){done=true;return;}auto data=json::parse(s);if(data.contains("error"))throw std::runtime_error(data.dump());if(!data.contains("choices")||data["choices"].empty())return;auto& c=data["choices"][0];if(c.contains("finish_reason")&&!c["finish_reason"].is_null())done=true;if(!c.contains("delta"))return;auto& d=c["delta"];if(d.contains("reasoning_content")&&d["reasoning_content"].is_string()){auto reason=d["reasoning_content"].get<std::string>();if(!reason.empty()){if(!reasoningVisible){publish("\n[Thinking]\n");reasoningVisible=true;}publish(reason);}}std::string part;if(d.contains("content")&&d["content"].is_string())part=d["content"].get<std::string>();if(!part.empty()){answer+=part;if(visible)publish(part);else if(hasText(answer)){visible=true;if(reasoningVisible)publish("\n[Answer]\n");publish(answer);}}};
+    auto event=[&](std::string s){if(!s.empty()&&s.back()=='\r')s.pop_back();if(s.rfind("data:",0)!=0)return;s.erase(0,5);if(!s.empty()&&s[0]==' ')s.erase(0,1);if(s=="[DONE]"){done=true;return;}auto data=json::parse(s);if(data.contains("error"))throw std::runtime_error(data.dump());if(!data.contains("choices")||data["choices"].empty())return;auto& c=data["choices"][0];if(c.contains("finish_reason")&&!c["finish_reason"].is_null())done=true;if(!c.contains("delta"))return;auto& d=c["delta"];if(d.contains("reasoning_content")&&d["reasoning_content"].is_string()){auto reason=d["reasoning_content"].get<std::string>();if(!reason.empty()){if(!reasoningVisible){publish("\n[Thinking]\n");reasoningVisible=true;}publish(reason);}}std::string part;if(d.contains("content")&&d["content"].is_string())part=d["content"].get<std::string>();if(!part.empty()){answer+=part;if(visible)publishAnswer(part);else if(hasText(answer)){visible=true;if(reasoningVisible)publish("\n[Answer]\n");publishAnswer(answer);}}};
     try{status=p->request(L"/v1/chat/completions",&body,[&](const char* b,size_t n){if(stop.load())return false;raw.append(b,n);if(raw.size()>16000)raw.erase(0,raw.size()-16000);line.append(b,n);size_t at;while((at=line.find('\n'))!=std::string::npos){event(line.substr(0,at));line.erase(0,at+1);}return !stop.load();});}catch(const std::exception& e){if(stop.load())return answer;throw std::runtime_error(p->failure(e.what()));}
     if(stop.load())return answer;if(status!=200)throw std::runtime_error(p->failure("llama-server HTTP "+std::to_string(status)+": "+raw));if(!line.empty())event(line);if(!done)throw std::runtime_error(p->failure("Incomplete llama-server response"));if(!hasText(answer)){if(reasoningVisible){publish("\n[No final answer generated within the current output limit]\n");return {};}throw std::runtime_error(p->failure("No visible response from llama-server"));}return answer;
 }
