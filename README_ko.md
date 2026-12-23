@@ -61,7 +61,7 @@ ChatR800ZZ는 R800ZZ가 만든 여러 앱 중 하나입니다.
 다른 앱에서 API로 R800ZZ에 연결하려면 이 확인란을 선택합니다.  
 OpenAI API 호환.
 
-### 다른 앱의 설정에 ChatR800ZZ URL 입력하기
+### 다른 앱의 설정에 ChatR800ZZ URL 입력하기 (OpenAI 호환 API)
 
 앱이 ChatR800ZZ와 같은 PC에서 실행되는 경우 `http://127.0.0.1:8080/v1`을 입력합니다(AI LAN URL의 주소도 사용할 수 있습니다).  
 LAN에 있는 다른 PC에서 연결할 때는 AI LAN URL에 표시된 주소 중 하나를 입력합니다.  
