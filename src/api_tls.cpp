@@ -11,6 +11,8 @@
 #include <mbedtls/x509_crt.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -219,28 +221,57 @@ TlsCredentials::TlsCredentials(const std::wstring& address, const std::filesyste
 
 TlsCredentials::~TlsCredentials() = default;
 
-TlsConnection::TlsConnection(SOCKET socket) : socket_(socket) { mbedtls_ssl_init(&context_); }
+TlsConnection::TlsConnection(SOCKET socket) : socket_(socket) {
+    static std::atomic<unsigned long long> nextId{0};
+    tag_ = "[TLS #" + std::to_string(++nextId) + "] ";
+    sockaddr_in peer{};
+    int size = sizeof(peer);
+    char ip[INET_ADDRSTRLEN]{};
+    if (getpeername(socket_, reinterpret_cast<sockaddr*>(&peer), &size) == 0 &&
+        peer.sin_family == AF_INET && InetNtopA(AF_INET, &peer.sin_addr, ip, sizeof(ip))) {
+        tag_ += std::string(ip) + ":" + std::to_string(ntohs(peer.sin_port)) + " ";
+    }
+    mbedtls_ssl_init(&context_);
+}
 TlsConnection::~TlsConnection() { mbedtls_ssl_free(&context_); }
+
+void TlsConnection::report(const char* operation, int rc) noexcept {
+    if (!logger_) return;
+    try {
+        char details[192]{}, code[40]{};
+        if (rc) mbedtls_strerror(rc, details, sizeof(details));
+        std::snprintf(code, sizeof(code), "%d (%s0x%04X)", rc, rc < 0 ? "-" : "",
+                      rc < 0 ? 0u - static_cast<unsigned>(rc) : static_cast<unsigned>(rc));
+        auto message = tag_ + operation + " mbedTLS=" + code + " " + (rc ? details : "EOF");
+        if (socketError_) message += " WSA=" + std::to_string(socketError_);
+        logger_(std::move(message));
+    } catch (...) { /* Diagnostics must not change connection handling. */ }
+}
 
 int TlsConnection::readSocket(void* context, unsigned char* data, size_t length) {
     const auto socket = static_cast<TlsConnection*>(context)->socket_;
     const int n = recv(socket, reinterpret_cast<char*>(data), static_cast<int>(length), 0);
+    static_cast<TlsConnection*>(context)->socketError_ = n < 0 ? WSAGetLastError() : 0;
     return n < 0 ? MBEDTLS_ERR_NET_RECV_FAILED : n;
 }
 
 int TlsConnection::writeSocket(void* context, const unsigned char* data, size_t length) {
     const auto socket = static_cast<TlsConnection*>(context)->socket_;
     const int n = ::send(socket, reinterpret_cast<const char*>(data), static_cast<int>(length), 0);
+    static_cast<TlsConnection*>(context)->socketError_ = n < 0 ? WSAGetLastError() : 0;
     return n <= 0 ? MBEDTLS_ERR_NET_SEND_FAILED : n;
 }
 
 bool TlsConnection::handshake(const TlsCredentials& credentials) {
     // The TLS 1.2 handshakes share the certificate's signing key.
     std::lock_guard lock(credentials.state_->handshakeMutex);
-    check(mbedtls_ssl_setup(&context_, &credentials.state_->config), "Cannot initialize the HTTPS connection");
+    const int setup = mbedtls_ssl_setup(&context_, &credentials.state_->config);
+    if (setup) report("setup", setup);
+    check(setup, "Cannot initialize the HTTPS connection");
     mbedtls_ssl_set_bio(&context_, this, writeSocket, readSocket, nullptr);
     int rc;
     do { rc = mbedtls_ssl_handshake(&context_); } while (wantIo(rc));
+    if (rc) report("handshake", rc);
     return rc == 0;
 }
 
@@ -248,7 +279,7 @@ bool TlsConnection::receive(std::string& plaintext) {
     std::array<unsigned char, 8192> data{};
     int rc;
     do { rc = mbedtls_ssl_read(&context_, data.data(), data.size()); } while (wantIo(rc));
-    if (rc <= 0) return false;
+    if (rc <= 0) { report("read", rc); return false; }
     plaintext.append(reinterpret_cast<const char*>(data.data()), static_cast<size_t>(rc));
     return true;
 }
@@ -259,6 +290,7 @@ void TlsConnection::send(const std::string& plaintext) {
         const auto* data = reinterpret_cast<const unsigned char*>(plaintext.data() + offset);
         int rc;
         do { rc = mbedtls_ssl_write(&context_, data, count); } while (wantIo(rc));
+        if (rc <= 0) report("write", rc);
         check(rc, "Cannot send the HTTPS response");
         if (!rc) throw std::runtime_error("HTTPS client closed the connection");
         offset += static_cast<size_t>(rc);
@@ -268,5 +300,23 @@ void TlsConnection::send(const std::string& plaintext) {
 void TlsConnection::close() noexcept {
     int rc;
     do { rc = mbedtls_ssl_close_notify(&context_); } while (wantIo(rc));
+    if (rc) {
+        report("close", rc);
+        return;
+    }
+    if (!deferTcpClose_) return;
+    // The OpenXR emulator can truncate a large response if TCP FIN follows
+    // close_notify immediately. Give the peer a bounded chance to close first.
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(socket_, &readable);
+    timeval timeout{0, 200000};
+    if (select(0, &readable, nullptr, nullptr, &timeout) == SOCKET_ERROR) {
+        const int error = WSAGetLastError();
+        if (logger_) {
+            try { logger_(tag_ + "close wait WSA=" + std::to_string(error)); }
+            catch (...) {}
+        }
+    }
 }
 }

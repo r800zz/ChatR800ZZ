@@ -205,6 +205,7 @@ void Server::runClient(SOCKET socket,unsigned short port,const std::optional<std
             BOOL noDelay=TRUE;
             setsockopt(socket,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&noDelay),sizeof(noDelay));
             TlsConnection connection(socket);
+            connection.setLogger([this](std::string message){ logRequest(std::move(message)); });
             if(connection.handshake(*tls)){
                 handle(socket,port,key,handler,&connection,webRoot);
                 if(!stop_)connection.close();
@@ -241,7 +242,7 @@ void Server::handle(SOCKET client,unsigned short port,const std::optional<std::s
     Response response(client,tls);
     auto reject = [&](int status, const char* message) {
         const auto result = response.started() ? std::string("stream failed") : "HTTP " + std::to_string(status);
-        logRequest(result + ": " + message);
+        logRequest((tls ? tls->tag() : std::string{}) + result + ": " + message);
         response.error(status, message);
     };
     try{
@@ -314,6 +315,8 @@ void Server::handle(SOCKET client,unsigned short port,const std::optional<std::s
             const bool samePc = path == "/b/connect" && method == "POST" && sameComputer(client, local);
             browser_preview::serve(method,path,h["authorization"],
                 method=="POST"?readJson(8192):Json{},response,stop_,samePc);
+            // Only the initial viewer document needs the OpenXR close workaround.
+            if(method=="GET" && path==browser_preview::route) tls->deferTcpClose();
             return;
         }
         if(!webRoot.empty()){

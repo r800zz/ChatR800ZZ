@@ -46,7 +46,7 @@
 #include <initguid.h>
 #include <dxcore.h>
 namespace fs=std::filesystem;
-static constexpr wchar_t version[] = L"0.8";
+static constexpr wchar_t version[] = L"0.9";
 static constexpr wchar_t webXrServerLabel[] = L"WebXR Server/PC Server";
 static constexpr wchar_t codingLabel[] = L"Coding (Save text to WebXR folder, open HTML)";
 static constexpr wchar_t displayCodeLabel[] = L"Display code";
