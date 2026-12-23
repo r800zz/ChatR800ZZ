@@ -61,7 +61,7 @@ AIサーバーというたったひとつのアプリを作って終わりでは
 他のアプリからAPIでR800ZZにつなぐ場合にチェックボックスをオンにします。  
 OpenAI API 互換。
 
-### 他のアプリの設定でChatR800ZZのURLを入力する。
+### 他のアプリの設定でChatR800ZZのURLを入力する。(OpenAI互換API)
 
 ChatR800ZZをインストールしたパソコンと同じパソコンにアプリがある場合は、`http://127.0.0.1:8080/v1` を入力します。(またはAI LAN URL)  
 LAN内の別のパソコンからは、AI LAN URLに表示されているURLのどれかを入力します。  
@@ -70,23 +70,24 @@ LAN URLは固定ではありません。Wi-Fiルーターまたはパソコン�
 VRゴーグルのPICOブラウザ/Meta QuestブラウザではHTTP APIをブロックしているのでアクセスできません。  
 VRゴーグルでは[R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=jp)でメニューの「Allow HTTP API」のチェックボックスをオンにすればChatR800ZZに接続できます。
 
-## PC Window Server
+## PC Window Server / PC Browser Server
 
-PICOやMetaのVRヘッドセット、またはAndroidタブレットやスマートフォンから、PC上の任意のウィンドウを遠隔操作できます。
-PCVRに少し近いです。（PCVRとの相違点は、VRではないことと、デスクトップ全体ではなくウィンドウだけを操作することです。）
-SteamVRは使用しません。
-クライアントは2種類用意しています。「PCwindow」（APK）とHTML版のうち、どちらか一方を選んで使います。  
+PICOやMetaのVRヘッドセット、またはAndroidタブレットやスマートフォンから、PC上の任意のウィンドウを遠隔操作できます。  
+ChatR800ZZ内蔵のPCウェブブラウザも操作できます。  
+APKクライアントまたはウェブブラウザからChatR800ZZに接続できます。  
+PCVRに少し似ています。
+### PCVRとの相違点
+- PC上の2Dアプリのみ。PC上のVRアプリではない。
+- デスクトップ全体ではない。ひとつのウィンドウのみ。  
+- SteamVRを使用しません。
+
+### PC Window Server / PC Browser Serverへの接続
+APKクライアントではChatR800ZZ for Windowsに表示されたWebXRのURL（例 `192.168.1.102:8443`）を入力します。  
 [APKクライアント：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ja.md)  
-[HTMLクライアント](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
-## PC Browser Server
-
-PICOやMetaのVRヘッドセット、またはAndroidタブレットやスマートフォンから、PC上の「ChatR800ZZ」に内蔵されたウェブブラウザーを操作できます。
-PCVRに少し近いです。（PCVRとの相違点は、VRではないことと、デスクトップ全体ではなくウェブブラウザーだけを操作することです。）
-SteamVRは使用しません。
-クライアントは2種類用意しています。「PCwindow」（APK）とHTML版のうち、どちらか一方を選んで使います。  
-[APKクライアント：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ja.md)  
-[HTMLクライアント](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
+クライアント側のウェブブラウザでは、`https://192.168.1.104:8443/b/` のように `https://` と `/b/` を入力する必要があります。  
+APK版では、`192.168.1.104:8443` のように省略できます。  
+クライアント側のウェブブラウザでは、警告を承認する必要があります。
 
 ## ウェブアプリとVRゴーグルとの連携
 
