@@ -70,23 +70,24 @@ LAN URL은 변경될 수 있습니다. Wi-Fi 공유기나 PC를 다시 시작하
 VR 헤드셋의 PICO Browser와 Meta Quest Browser는 HTTP API 요청을 차단하므로 연결할 수 없습니다.  
 VR 헤드셋에서 [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=kr)의 메뉴에 있는 **Allow HTTP API**를 켜면 ChatR800ZZ에 연결할 수 있습니다.
 
-## PC Window Server
+## PC Window Server / PC Browser Server
 
-VR 헤드셋(PICO 또는 Meta)이나 Android 태블릿·스마트폰에서 PC의 원하는 창을 원격으로 제어할 수 있습니다.
-PCVR과 조금 비슷합니다. (PCVR과의 차이는 이 기능이 VR이 아니라는 점과, 데스크톱 전체가 아니라 개별 창만 제어한다는 점입니다.)
-SteamVR을 사용하지 않습니다.
-두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.  
+PICO 또는 Meta VR 헤드셋이나 Android 태블릿 또는 스마트폰에서 PC의 원하는 창을 원격으로 제어할 수 있습니다.  
+PC의 ChatR800ZZ에 내장된 웹 브라우저도 제어할 수 있습니다.  
+APK 클라이언트나 웹 브라우저를 통해 ChatR800ZZ에 연결할 수 있습니다.  
+사용 방식은 PCVR과 다소 비슷합니다.
+### PCVR과의 차이점
+- PC의 2D 앱만 지원하며 VR 앱은 지원하지 않습니다.
+- 전체 데스크톱이 아닌 하나의 창만 제어합니다.  
+- SteamVR을 사용하지 않습니다.
+
+### PC Window Server / PC Browser Server에 연결하는 방법
+APK 클라이언트에서 ChatR800ZZ for Windows에 표시된 WebXR URL(예: `192.168.1.102:8443`)을 입력합니다.  
 [APK 클라이언트: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ko.md)  
-[HTML 클라이언트](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
-## PC Browser Server
-
-VR 헤드셋(PICO 또는 Meta)이나 Android 태블릿·스마트폰에서 PC의 ‘ChatR800ZZ’에 내장된 웹 브라우저를 제어할 수 있습니다.
-PCVR과 조금 비슷합니다. (PCVR과의 차이는 이 기능이 VR이 아니라는 점과, 데스크톱 전체가 아니라 웹 브라우저만 제어한다는 점입니다.)
-SteamVR을 사용하지 않습니다.
-두 가지 클라이언트를 제공합니다. ‘PCwindow’ 앱(APK)과 HTML 인터페이스 중 하나를 선택해 사용합니다.  
-[APK 클라이언트: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_ko.md)  
-[HTML 클라이언트](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
+클라이언트 기기의 웹 브라우저에서는 `https://192.168.1.104:8443/b/`처럼 `https://`와 `/b/`를 포함하여 주소를 입력해야 합니다.  
+APK 버전에서는 두 부분을 생략하고 `192.168.1.104:8443`만 입력할 수 있습니다.  
+클라이언트 기기의 웹 브라우저에서는 인증서 경고를 수락해야 계속 진행할 수 있습니다.
 
 ## 웹 앱 및 VR 헤드셋과 연동
 

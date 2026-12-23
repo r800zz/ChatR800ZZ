@@ -70,24 +70,24 @@ La URL de la red local puede cambiar. Si reinicias el router Wi-Fi o el PC, es p
 PICO Browser y Meta Quest Browser bloquean las solicitudes a API HTTP en los visores de realidad virtual, por lo que no pueden conectarse.  
 En un visor de realidad virtual, puedes conectarte a ChatR800ZZ con [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=es) si activas **Allow HTTP API** en su menú.
 
-## PC Window Server
+## PC Window Server / PC Browser Server
 
-Permite controlar a distancia cualquier ventana del PC desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
-Se parece un poco al PCVR. (Las diferencias con el PCVR son que esta función no es de realidad virtual y que solo permite controlar una ventana, en lugar de todo el escritorio.)
-No utiliza SteamVR.
-Hay dos opciones de cliente. Puedes usar la aplicación «PCwindow» (APK) o la interfaz HTML. Elige solo una.  
+Puede controlar a distancia cualquier ventana de su PC desde un visor de realidad virtual PICO o Meta, una tableta Android o un teléfono Android.  
+También puede controlar el navegador web integrado en ChatR800ZZ en su PC.  
+Puede conectarse a ChatR800ZZ mediante el cliente APK o un navegador web.  
+La experiencia se parece en algunos aspectos a PCVR.
+### Diferencias con PCVR
+- Solo se admiten aplicaciones 2D del PC. Las aplicaciones de realidad virtual no son compatibles.
+- Se controla una sola ventana, no todo el escritorio.  
+- No se utiliza SteamVR.
+
+### Conexión a PC Window Server / PC Browser Server
+En el cliente APK, introduzca la URL de WebXR que aparece en ChatR800ZZ for Windows (por ejemplo, `192.168.1.102:8443`).  
 [Cliente APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_es.md)  
-[Cliente HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
-## PC Browser Server
-
-Permite controlar el navegador web integrado en «ChatR800ZZ» en el PC desde un visor de realidad virtual PICO o Meta, o desde una tableta o un teléfono Android.
-Se parece un poco al PCVR. (Las diferencias con el PCVR son que esta función no es de realidad virtual y que solo permite controlar el navegador web, en lugar de todo el escritorio.)
-No utiliza SteamVR.
-Hay dos opciones de cliente. Puedes usar la aplicación «PCwindow» (APK) o la interfaz HTML. Elige solo una.  
-[Cliente APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_es.md)  
-[Cliente HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
-
+En el navegador web del dispositivo cliente, debe incluir `https://` y `/b/`, como en `https://192.168.1.104:8443/b/`.  
+En la versión APK, puede omitir ambas partes e introducir solo `192.168.1.104:8443`.  
+En el navegador web del dispositivo cliente, debe aceptar la advertencia del certificado para continuar.
 
 ## Integración con aplicaciones web y visores de realidad virtual
 

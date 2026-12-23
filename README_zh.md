@@ -70,23 +70,24 @@ ChatR800ZZ 是 R800ZZ 开发的众多应用之一。
 VR 头显上的 PICO Browser 和 Meta Quest Browser 会拦截 HTTP API 请求，因此无法连接。  
 在 VR 头显上使用 [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=cn) 时，只需在菜单中启用 **Allow HTTP API** 即可连接 ChatR800ZZ。
 
-## PC Window Server
+## PC Window Server / PC Browser Server
 
-可以通过 VR 头显（PICO 或 Meta）、Android 平板电脑或手机，远程控制电脑上的任意窗口。
-它与 PCVR 有一点相似。（与 PCVR 的区别在于，这不是 VR，而且只能控制单个窗口，而不是整个桌面。）
-不使用 SteamVR。
-提供两种客户端。使用时任选其一，「PCwindow」应用（APK）或 HTML 界面。  
+您可以使用 PICO 或 Meta VR 头显、Android 平板电脑或 Android 智能手机远程控制 PC 上的任意窗口。  
+您还可以控制 PC 上 ChatR800ZZ 内置的网页浏览器。  
+您可以通过 APK 客户端或网页浏览器连接到 ChatR800ZZ。  
+使用体验与 PCVR 有些相似。
+### 与 PCVR 的区别
+- 仅支持 PC 上的 2D 应用，不支持 VR 应用。
+- 只能控制单个窗口，不能控制整个桌面。  
+- 不使用 SteamVR。
+
+### 连接到 PC Window Server / PC Browser Server
+在 APK 客户端中，输入 ChatR800ZZ for Windows 显示的 WebXR 地址（例如 `192.168.1.102:8443`）。  
 [APK 客户端：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_zh.md)  
-[HTML 客户端](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
 
-## PC Browser Server
-
-可以通过 VR 头显（PICO 或 Meta）、Android 平板电脑或手机，控制电脑上「ChatR800ZZ」内置的网页浏览器。
-它与 PCVR 有一点相似。（与 PCVR 的区别在于，这不是 VR，而且只能控制网页浏览器，而不是整个桌面。）
-不使用 SteamVR。
-提供两种客户端。使用时任选其一，「PCwindow」应用（APK）或 HTML 界面。  
-[APK 客户端：PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_zh.md)  
-[HTML 客户端](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
+在客户端设备的网页浏览器中，输入地址时必须包含 `https://` 和 `/b/`，例如 `https://192.168.1.104:8443/b/`。  
+在 APK 版本中，可以省略这两部分，直接输入 `192.168.1.104:8443`。  
+使用客户端设备的网页浏览器时，必须接受证书警告才能继续。
 
 ## 与网页应用和 VR 头显配合使用
 

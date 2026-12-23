@@ -70,23 +70,24 @@ URL ใน LAN อาจเปลี่ยนได้เมื่อรีส�
 PICO Browser และ Meta Quest Browser บนแว่น VR บล็อกคำขอ HTTP API จึงเชื่อมต่อไม่ได้  
 บนแว่น VR คุณสามารถเชื่อมต่อกับ ChatR800ZZ ผ่าน [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=th) โดยเปิด **Allow HTTP API** ในเมนูของเบราว์เซอร์
 
-## PC Window Server
+## PC Window Server / PC Browser Server
 
-ควบคุมหน้าต่างใดก็ได้บนพีซีจากระยะไกลผ่านแว่น VR (PICO หรือ Meta) หรือแท็บเล็ตหรือสมาร์ตโฟน Android
-คล้ายกับ PCVR อยู่เล็กน้อย (จุดที่ต่างจาก PCVR คือฟังก์ชันนี้ไม่ใช่ VR และควบคุมได้เฉพาะหน้าต่างเดียว ไม่ใช่เดสก์ท็อปทั้งหมด)
-ฟังก์ชันนี้ไม่ใช้ SteamVR
-มีไคลเอนต์ให้เลือกสองแบบ เลือกใช้เพียงแบบใดแบบหนึ่งระหว่างแอป «PCwindow» (APK) กับอินเทอร์เฟซ HTML  
-[ไคลเอนต์ APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_th.md)  
-[ไคลเอนต์ HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
+คุณสามารถควบคุมหน้าต่างใดก็ได้บนพีซีจากระยะไกลผ่านแว่น VR ของ PICO หรือ Meta รวมถึงแท็บเล็ตหรือสมาร์ทโฟน Android  
+คุณยังสามารถควบคุมเว็บเบราว์เซอร์ที่อยู่ใน ChatR800ZZ บนพีซีได้ด้วย  
+คุณสามารถเชื่อมต่อกับ ChatR800ZZ ผ่านแอปไคลเอนต์เวอร์ชัน APK หรือเว็บเบราว์เซอร์  
+การใช้งานคล้ายกับ PCVR อยู่บ้าง
+### ข้อแตกต่างจาก PCVR
+- รองรับเฉพาะแอป 2D บนพีซี ไม่รองรับแอป VR บนพีซี
+- ควบคุมได้เพียงหน้าต่างเดียว ไม่ใช่เดสก์ท็อปทั้งหมด  
+- ไม่ใช้ SteamVR
 
-## PC Browser Server
+### การเชื่อมต่อกับ PC Window Server / PC Browser Server
+ในแอปไคลเอนต์เวอร์ชัน APK ให้ป้อน URL ของ WebXR ที่แสดงใน ChatR800ZZ for Windows เช่น `192.168.1.102:8443`  
+[แอปไคลเอนต์เวอร์ชัน APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_th.md)  
 
-ควบคุมเว็บเบราว์เซอร์ที่มีอยู่ในโปรแกรม «ChatR800ZZ» บนพีซีผ่านแว่น VR (PICO หรือ Meta) หรือแท็บเล็ตหรือสมาร์ตโฟน Android
-คล้ายกับ PCVR อยู่เล็กน้อย (จุดที่ต่างจาก PCVR คือฟังก์ชันนี้ไม่ใช่ VR และควบคุมได้เฉพาะเว็บเบราว์เซอร์ ไม่ใช่เดสก์ท็อปทั้งหมด)
-ฟังก์ชันนี้ไม่ใช้ SteamVR
-มีไคลเอนต์ให้เลือกสองแบบ เลือกใช้เพียงแบบใดแบบหนึ่งระหว่างแอป «PCwindow» (APK) กับอินเทอร์เฟซ HTML  
-[ไคลเอนต์ APK: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README_th.md)  
-[ไคลเอนต์ HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
+เมื่อใช้เว็บเบราว์เซอร์บนอุปกรณ์ไคลเอนต์ ต้องระบุทั้ง `https://` และ `/b/` เช่น `https://192.168.1.104:8443/b/`  
+ในเวอร์ชัน APK คุณสามารถละทั้งสองส่วนนี้แล้วป้อนเพียง `192.168.1.104:8443` ได้  
+เมื่อใช้เว็บเบราว์เซอร์บนอุปกรณ์ไคลเอนต์ คุณต้องยอมรับคำเตือนเกี่ยวกับใบรับรองเพื่อดำเนินการต่อ
 
 ## การใช้งานร่วมกับเว็บแอปและแว่น VR
 

@@ -69,22 +69,24 @@ The LAN URL can change. Restarting the Wi-Fi router or the PC may change it.
 PICO Browser and Meta Quest Browser on VR headsets block HTTP API requests, so they cannot connect.  
 On a VR headset, you can connect to ChatR800ZZ using [R800ZZbrowser for PICO/Meta](https://vr180g.com/browser/browser.php?l=en) by enabling **Allow HTTP API** in its menu.
 
-## PC Window Server
-Allows you to remotely control any window on your PC from a VR headset (PICO/Meta) or an Android tablet/smartphone.
-It is somewhat similar to PCVR (though it differs in that it is not VR and is limited to individual windows rather than the entire desktop).
-It does not use SteamVR.
-Two client options are available. Use either the "PCwindow" APK or the HTML interface.  
-[Client APK : PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README.md)  
-[Client HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
+## PC Window Server / PC Browser Server
 
-## PC Browser Server
-Allows you to control the web browser built into the "ChatR800ZZ" software on your PC from a VR headset (PICO/Meta) or an Android tablet/smartphone.
-It is somewhat similar to PCVR (though it differs in that it is not VR and is limited to the web browser rather than the entire desktop).
-It does not use SteamVR.
-Two client options are available. Use either the "PCwindow" APK or the HTML interface.  
-[Client APK : PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README.md)  
-[Client HTML](https://github.com/r800zz/ChatR800ZZ/tree/main/PCwindow-PCbrowser-ClientHTML)
+You can remotely control any window on your PC from a PICO or Meta VR headset, an Android tablet, or an Android smartphone.  
+You can also control the web browser built into ChatR800ZZ on your PC.  
+Connect to ChatR800ZZ using the APK client or a web browser.  
+The experience is somewhat similar to PCVR.
+### How it differs from PCVR
+- Only 2D apps on your PC are supported. VR apps are not supported.
+- You control a single window, not the entire desktop.  
+- SteamVR is not used.
 
+### Connecting to PC Window Server / PC Browser Server
+In the APK client, enter the WebXR URL shown in ChatR800ZZ for Windows (for example, `192.168.1.102:8443`).  
+[APK client: PCwindow-ChatR800ZZ for PICO/Meta/Android](https://github.com/r800zz/pcwindow-chatr800zz/blob/main/README.md)  
+
+In the web browser on your client device, include `https://` and `/b/`, as in `https://192.168.1.104:8443/b/`.  
+In the APK version, you can omit both and simply enter `192.168.1.104:8443`.  
+In the web browser on your client device, you must accept the certificate warning to proceed.
 
 ## Integration with Web Apps and VR Headsets
 
