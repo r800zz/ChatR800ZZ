@@ -61,7 +61,7 @@ ChatR800ZZ 是 R800ZZ 开发的众多应用之一。
 要让其他应用通过 API 连接 R800ZZ，请勾选此复选框。  
 兼容 OpenAI API。
 
-### 在其他应用的设置中输入 ChatR800ZZ 的 URL
+### 在其他应用的设置中输入 ChatR800ZZ 的 URL (OpenAI 兼容 API)
 
 如果应用与 ChatR800ZZ 在同一台电脑上运行，请输入 `http://127.0.0.1:8080/v1`（也可以使用 AI LAN URL 中的地址）。  
 如果从局域网内的另一台电脑连接，请输入 AI LAN URL 中显示的任一地址。  
