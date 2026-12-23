@@ -61,7 +61,7 @@ Con esta opción activada, la API sigue limitada a la red local, de modo que no 
 Marca esta casilla para conectar otra aplicación a R800ZZ mediante la API.  
 Compatible con OpenAI API
 
-### Introduce la URL de ChatR800ZZ en la configuración de la otra aplicación
+### Introduce la URL de ChatR800ZZ en la configuración de la otra aplicación (API compatible con OpenAI)
 
 Si la aplicación se ejecuta en el mismo PC que ChatR800ZZ, introduce `http://127.0.0.1:8080/v1` (o usa una URL de AI LAN URL).  
 Desde otro PC de la red local, introduce una de las direcciones que aparecen en AI LAN URL.  
