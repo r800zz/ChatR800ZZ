@@ -60,7 +60,7 @@ The API remains limited to the LAN even with this option enabled, so it cannot b
 Enable this checkbox to connect another app to R800ZZ via the API.  
 OpenAI API Compatible.
 
-### Enter the ChatR800ZZ URL in the other app’s settings
+### Enter the ChatR800ZZ URL in the other app’s settings (OpenAI-compatible API)
 
 If the app runs on the same PC as ChatR800ZZ, enter `http://127.0.0.1:8080/v1` (or use an AI LAN URL).  
 From another PC on the LAN, enter one of the URLs shown under AI LAN URL.  
