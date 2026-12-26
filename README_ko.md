@@ -6,8 +6,8 @@ ChatR800ZZ는 로컬 언어 모델과 대화할 수 있는 Windows x64 앱입니
 
 - GGUF 모델과 OpenVINO IR 형식의 언어 모델을 불러올 수 있습니다. 앱에서 다운로드할 수 있는 GGUF 모델 목록도 제공합니다.
 - CPU, 지원되는 Intel GPU 또는 Intel NPU를 사용하려면 OpenVINO를 선택하세요. GGUF 모델은 NVIDIA CUDA나 Vulkan 백엔드에서도 실행할 수 있습니다. 지원되는 모델과 장치는 사용 가능한 백엔드와 드라이버에 따라 달라집니다.
-- **API Server**를 켜면 같은 PC나 사설 LAN의 OpenAI 호환 클라이언트에서 불러온 모델을 사용할 수 있습니다. 기본 로컬 API URL은 `http://127.0.0.1:8080/v1`입니다. [API 설정](API_README.txt)
-- **WebXR Server**를 켜면 선택한 폴더의 콘텐츠를 HTTPS로 제공할 수 있습니다. 기본 WebXR 포트는 `8443`입니다. [WebXR 설정 및 인증서](API_README.txt)
+- **API Server**를 켜면 같은 PC나 사설 LAN의 OpenAI 호환 클라이언트에서 불러온 모델을 사용할 수 있습니다. 기본 로컬 API URL은 `http://127.0.0.1:8080/v1`입니다. 
+- **WebXR Server**를 켜면 선택한 폴더의 콘텐츠를 HTTPS로 제공할 수 있습니다. 기본 WebXR 포트는 `8443`입니다. 
 
 ## 다운로드
 
