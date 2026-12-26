@@ -6,9 +6,8 @@ ChatR800ZZ es una aplicación para Windows x64 que permite conversar con modelos
 
 - Carga modelos GGUF o modelos de lenguaje en formato OpenVINO IR. La aplicación también ofrece una lista de modelos GGUF para descargar.
 - Elige OpenVINO para usar la CPU, una GPU Intel compatible o una NPU de Intel. Los modelos GGUF también pueden ejecutarse con los motores NVIDIA CUDA y Vulkan. La compatibilidad de los modelos y dispositivos depende del motor y los controladores disponibles.
-- Activa **API Server** para usar el modelo cargado desde clientes compatibles con la API de OpenAI, en el mismo PC o en una red local privada. La URL local predeterminada de la API es `http://127.0.0.1:8080/v1`. [Configuración de la API](API_README.txt)
-- Activa **WebXR Server** para servir por HTTPS el contenido de una carpeta de tu elección. El puerto predeterminado de WebXR es `8443`. [Configuración de WebXR y certificados](API_README.txt)
-
+- Activa **API Server** para usar el modelo cargado desde clientes compatibles con la API de OpenAI, en el mismo PC o en una red local privada. La URL local predeterminada de la API es `http://127.0.0.1:8080/v1`. 
+- Activa **WebXR Server** para servir por HTTPS el contenido de una carpeta de tu elección. El puerto predeterminado de WebXR es `8443`.
 ## Descarga
 
 [https://github.com/r800zz/ChatR800ZZ/releases/latest](https://github.com/r800zz/ChatR800ZZ/releases/latest)
