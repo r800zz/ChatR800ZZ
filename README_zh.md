@@ -6,8 +6,8 @@ ChatR800ZZ 是一款 Windows x64 应用，可以在电脑上与本地语言模�
 
 - 支持加载 GGUF 模型和 OpenVINO IR 格式的语言模型。应用内也提供了可下载的 GGUF 模型列表。
 - 可通过 OpenVINO 使用 CPU、受支持的 Intel GPU 或 Intel NPU。GGUF 模型还可以通过 NVIDIA CUDA 或 Vulkan 后端运行。模型和设备的兼容性取决于可用的后端和驱动程序。
-- 开启 **API Server** 后，同一台电脑或私有局域网中的 OpenAI 兼容客户端就能使用已加载的模型。默认本地 API 地址为 `http://127.0.0.1:8080/v1`。[API 设置](API_README.txt)
-- 开启 **WebXR Server** 后，可以通过 HTTPS 提供指定文件夹中的内容。WebXR 默认端口为 `8443`。[WebXR 设置和证书](API_README.txt)
+- 开启 **API Server** 后，同一台电脑或私有局域网中的 OpenAI 兼容客户端就能使用已加载的模型。默认本地 API 地址为 `http://127.0.0.1:8080/v1`。
+- 开启 **WebXR Server** 后，可以通过 HTTPS 提供指定文件夹中的内容。WebXR 默认端口为 `8443`。
 
 ## 下载
 
